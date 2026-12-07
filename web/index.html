@@ -61,11 +61,14 @@
       <h2 id="heater-heading">Heater overview</h2>
       <dl>
         <div><dt>Current temperature</dt><dd id="current">Unavailable</dd></div>
+        <div><dt>Heater state</dt><dd id="heater-state">Unavailable</dd></div>
         <div><dt>Operating mode</dt><dd class="editable-value"><span id="mode">Unavailable</span> <button type="button" id="mode-edit" aria-label="Edit operating mode" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
-        <div id="runtime-card" hidden><dt>Heating time</dt><dd id="runtime">Unavailable</dd></div>
+        <div id="runtime-card" hidden><dt>Heating time</dt><dd class="editable-value"><span id="runtime">Unavailable</span> <button type="button" id="runtime-edit" aria-label="Edit heating time" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="remaining-card" hidden><dt>Remaining time</dt><dd id="remaining"></dd></div>
         <div id="min-card" hidden><dt>P3 minimum temperature</dt><dd class="editable-value"><span id="min">Unavailable</span> <button type="button" data-edit="min" aria-label="Edit minimum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
         <div id="max-card" hidden><dt>P3 maximum temperature</dt><dd class="editable-value"><span id="max">Unavailable</span> <button type="button" data-edit="max" aria-label="Edit maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
       </dl>
+      <button type="button" id="power-button" disabled>Start heater</button>
     </section>
     <section class="panel" aria-labelledby="sensor-heading">
       <h2 id="sensor-heading">Temperature sensors</h2>
@@ -80,6 +83,23 @@
         <div><dt>Fault status</dt><dd id="fault">Unavailable</dd></div>
       </dl>
     </section>
+    <dialog id="start-dialog" aria-labelledby="start-title">
+      <h2 id="start-title">Start heater?</h2>
+      <p>Confirm that you want to start the heater.</p>
+      <form method="dialog">
+        <button value="cancel" autofocus>Cancel</button>
+        <button value="start">Confirm start</button>
+      </form>
+    </dialog>
+    <dialog id="runtime-dialog" aria-labelledby="runtime-title">
+      <h2 id="runtime-title">Edit heating time</h2>
+      <form id="runtime-form">
+        <label for="runtime-input">Heating time (minutes)</label>
+        <input id="runtime-input" type="number" min="10" max="90" step="10" required autofocus>
+        <button>Apply heating time</button>
+        <button type="button" id="runtime-cancel">Cancel</button>
+      </form>
+    </dialog>
     <dialog id="mode-dialog" aria-labelledby="mode-dialog-title">
       <h2 id="mode-dialog-title">Change working mode</h2>
       <form method="dialog">

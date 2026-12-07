@@ -18,6 +18,19 @@ function render(status, demo = false) {
   field("connection").textContent = demo ? "Demo data" : connected ? "Heater connected" : "Heater data unavailable";
   field("current").textContent = temperature(connected ? status.current_temperature_c : null);
   field("mode").textContent = mode ? mode + " · " + modeNames[mode] : unavailable;
+  field("runtime-edit").disabled = !demo;
+  const running = connected && status.heater_running === true;
+  field("heater-state").textContent = running ? "Running"
+    : connected && status.heater_running === false ? "Stopped" : unavailable;
+  field("power-button").disabled = !demo;
+  field("power-button").textContent = running ? "Stop heater" : "Start heater";
+  const remaining = status.remaining_seconds;
+  field("remaining-card").hidden = mode !== "P1" || !running || !Number.isFinite(remaining);
+  if (Number.isFinite(remaining)) {
+    const minutes = Math.floor(remaining / 60);
+    const seconds = String(remaining % 60).padStart(2, "0");
+    field("remaining").textContent = minutes + ":" + seconds;
+  }
   field("runtime-card").hidden = mode !== "P1";
   field("runtime").textContent = Number.isFinite(status.heating_time_minutes)
     ? status.heating_time_minutes + " min" : unavailable;
@@ -54,6 +67,8 @@ if (Object.hasOwn(modeNames, demoMode)) {
     current_temperature_c: 42.5,
     mode: demoMode,
     heating_time_minutes: 30,
+    heater_running: false,
+    remaining_seconds: null,
     p3_min_temperature_c: 35,
     p3_max_temperature_c: 50,
     flow_temperature_c: 44.2,
@@ -62,6 +77,57 @@ if (Object.hasOwn(modeNames, demoMode)) {
   };
   field("mode-input").value = demoMode;
   render(demo, true);
+
+  let deadline = null;
+
+  function updateTimer() {
+    if (deadline !== null) {
+      demo.remaining_seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (demo.remaining_seconds === 0) stopHeater();
+    }
+    render(demo, true);
+  }
+
+  function stopHeater() {
+    deadline = null;
+    demo.heater_running = false;
+    demo.remaining_seconds = null;
+  }
+
+  const startDialog = field("start-dialog");
+  field("power-button").addEventListener("click", () => {
+    if (demo.heater_running) {
+      stopHeater();
+      render(demo, true);
+      return;
+    }
+    startDialog.returnValue = "";
+    startDialog.showModal();
+  });
+
+  startDialog.addEventListener("close", () => {
+    if (startDialog.returnValue !== "start") return;
+    demo.heater_running = true;
+    if (demo.mode === "P1") deadline = Date.now() + demo.heating_time_minutes * 60000;
+    updateTimer();
+  });
+
+  const runtimeDialog = field("runtime-dialog");
+  const runtimeInput = field("runtime-input");
+  field("runtime-edit").addEventListener("click", () => {
+    runtimeInput.value = demo.heating_time_minutes;
+    runtimeDialog.showModal();
+  });
+  field("runtime-cancel").addEventListener("click", () => runtimeDialog.close());
+  field("runtime-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    demo.heating_time_minutes = runtimeInput.valueAsNumber;
+    render(demo, true);
+    runtimeDialog.close();
+  });
+  setInterval(() => {
+    if (deadline !== null) updateTimer();
+  }, 250);
 
   const modeInput = field("mode-input");
   const modeDialog = field("mode-dialog");
@@ -74,7 +140,10 @@ if (Object.hasOwn(modeNames, demoMode)) {
   modeDialog.addEventListener("close", () => {
     if (modeDialog.returnValue === "confirm" && modeInput.value !== demo.mode) {
       demo.mode = modeInput.value;
-      render(demo, true);
+      deadline = demo.heater_running && demo.mode === "P1"
+        ? Date.now() + demo.heating_time_minutes * 60000 : null;
+      demo.remaining_seconds = null;
+      updateTimer();
     }
   });
 

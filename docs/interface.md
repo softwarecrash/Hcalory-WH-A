@@ -57,3 +57,11 @@ Both interfaces accept absolute Celsius setpoints as a pair, for example:
 ```
 
 The device adapter will use a direct write if supported, or translate the target values into steps with readback once the protocol is known. Validate the range and granularity against the confirmed device capabilities and reject limits outside P3. Report the resulting state only after readback. The local demo updates sample data and never sends heater commands.
+
+### Heating time and power
+
+P1 accepts an absolute heating time from 10 to 90 minutes in steps of 10. The web control uses a pencil beside Heating time. Proposed MQTT and web command: set_heating_time with heating_time_minutes.
+
+Use heater_running and remaining_seconds in shared status. The local demo counts down from its start time in P1 and stops at zero. Editing the configured duration applies to the next start. On hardware, countdown and stop behavior will follow confirmed heater state and protocol.
+
+The Web UI requires explicit confirmation before starting the heater. Stop is immediate. The proposed set_power action accepts power on or off. Require confirmed to be true for on.

@@ -1,0 +1,612 @@
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Update.h>
+#include "core/FirmwareWriter.h"
+#include "core/GitHubOtaUpdater.h"
+#include "www.h"
+#include <WiFi.h>
+#include <OneWire.h>
+#include <atomic>
+
+#include "core/SettingsPrefs.h"
+#include "core/WiFiManager.h"
+
+Settings _settings;
+
+namespace
+{
+AsyncWebServer _server(80);
+GitHubOtaUpdater _otaUpdater("softwarecrash", "Hcalory-WH-A", FIRMWARE_VERSION, "wemos_d1_mini32");
+std::atomic<uint32_t> g_restartAt{0};
+WiFiManager _wifiManager(_server);
+std::atomic<bool> g_pendingNetworkReconfigure{false};
+std::atomic<uint32_t> g_networkReconfigureAt{0};
+
+bool isAuthorized(AsyncWebServerRequest *request)
+{
+    return !*_settings.get.webUIuser() ||
+           request->authenticate(_settings.get.webUIuser(), _settings.get.webUIPassword());
+}
+void updatePassword(AsyncWebServerRequest *request, const char *name,
+                    void (SettingsSetter::*setter)(const String &))
+{
+    const String clearName = String(name) + "Clear";
+    if (request->hasParam(clearName, true) && request->getParam(clearName, true)->value() == "1")
+    {
+        (_settings.set.*setter)("");
+    }
+    else if (request->hasParam(name, true) && !request->getParam(name, true)->value().isEmpty())
+    {
+        (_settings.set.*setter)(request->getParam(name, true)->value());
+    }
+}
+
+bool validateApPassword(AsyncWebServerRequest *request)
+{
+    if (request->hasParam("apPassword", true))
+    {
+        const String &password = request->getParam("apPassword", true)->value();
+        const size_t length = password.length();
+        if (strlen(password.c_str()) != length || (length != 0 && (length < 8 || length > 63)))
+        {
+            request->send(400, "application/json", "{\"success\":false,\"message\":\"AP password must contain 8 to 63 characters.\"}");
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace NetScanCache
+{
+uint32_t s_cacheTs = 0;
+String s_cacheJson;
+constexpr uint32_t kCacheMs = 10000;
+
+bool cacheValid()
+{
+    if (s_cacheTs == 0 || s_cacheJson.isEmpty())
+    {
+        return false;
+    }
+
+    return (millis() - s_cacheTs) < kCacheMs;
+}
+
+void startAsyncScanIfNeeded(bool force)
+{
+    if (!force && cacheValid())
+    {
+        return;
+    }
+
+    const int scanState = WiFi.scanComplete();
+    if (scanState == WIFI_SCAN_RUNNING)
+    {
+        return;
+    }
+
+    if (force)
+    {
+        if (scanState >= 0)
+        {
+            WiFi.scanDelete();
+        }
+
+        s_cacheJson = "";
+        s_cacheTs = 0;
+        (void)WiFi.scanNetworks(true, true);
+        return;
+    }
+
+    if (scanState < 0)
+    {
+        (void)WiFi.scanNetworks(true, true);
+    }
+}
+
+void collectIfFinished()
+{
+    const int count = WiFi.scanComplete();
+    if (count == WIFI_SCAN_RUNNING || count < 0)
+    {
+        return;
+    }
+
+    JsonDocument doc;
+    JsonArray networks = doc["networks"].to<JsonArray>();
+
+    for (int index = 0; index < count; index++)
+    {
+        JsonObject entry = networks.add<JsonObject>();
+        entry["ssid"] = WiFi.SSID(index);
+        entry["rssi"] = WiFi.RSSI(index);
+        entry["enc"] = (WiFi.encryptionType(index) != WIFI_AUTH_OPEN);
+        entry["bssid"] = WiFi.BSSIDstr(index);
+    }
+
+    WiFi.scanDelete();
+
+    s_cacheJson = "";
+    serializeJson(doc, s_cacheJson);
+    s_cacheTs = millis();
+}
+
+const String &json()
+{
+    return s_cacheJson;
+}
+} // namespace NetScanCache
+}
+
+
+namespace
+{
+JsonDocument scanTemperatureSensors()
+{
+    JsonDocument result;
+    JsonArray sensors = result["sensors"].to<JsonArray>();
+    OneWire bus(PIN_DS18B20);
+    uint8_t address[8];
+    while (bus.search(address))
+    {
+        if (address[0] != 0x28 || OneWire::crc8(address, 7) != address[7])
+            continue;
+
+        char rom[17];
+        for (size_t i = 0; i < sizeof(address); ++i)
+            snprintf(rom + i * 2, 3, "%02X", static_cast<unsigned>(address[i]));
+        sensors.add(String(rom));
+    }
+    return result;
+}
+
+void sendJson(AsyncWebServerRequest *request, const JsonDocument &document)
+{
+    String payload;
+    serializeJson(document, payload);
+    auto *response = request->beginResponse(200, "application/json", payload);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+}
+
+bool validSensorChoice(JsonArrayConst detected, const String &choice, const char *saved)
+{
+    if (choice.isEmpty() || choice == saved)
+        return true;
+    for (const char *rom : detected)
+        if (choice == rom) return true;
+    return false;
+}
+}
+
+void setup()
+{
+    Serial.begin(115200);
+    _settings.begin();
+
+    _wifiManager.begin();
+    _otaUpdater.begin([] { return _wifiManager.getConnectionState() && !_wifiManager.isInApMode(); });
+
+    _server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
+        if (!isAuthorized(request))
+        {
+            request->requestAuthentication();
+            return;
+        }
+
+        const String &path = request->url();
+        if (_wifiManager.isInApMode() &&
+            path != "/" && path != "/style.css" && path != "/backgroundCanvas.js" &&
+            path != "/netlist" && path != "/netconf.json" && path != "/submitConfig" &&
+            path != "/api/status")
+        {
+            request->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
+            return;
+        }
+        next();
+    });
+
+    auto sendAsset = [](AsyncWebServerRequest *request, const char *mime,
+                        const uint8_t *data, size_t length) {
+        auto *response = request->beginResponse(200, mime, data, length);
+        response->addHeader("Content-Encoding", "gzip");
+        response->addHeader("Cache-Control", "no-cache");
+        request->send(response);
+    };
+
+    auto serveAsset = [sendAsset](const char *path, const char *mime,
+                                 const uint8_t *data, size_t length) {
+        _server.on(path, HTTP_GET, [=](AsyncWebServerRequest *request) {
+            sendAsset(request, mime, data, length);
+        });
+    };
+
+    _server.on("/", HTTP_GET, [sendAsset](AsyncWebServerRequest *request) {
+        if (_wifiManager.isInApMode())
+            sendAsset(request, wifi_html_gz_mime, wifi_html_gz, wifi_html_gz_len);
+        else
+            sendAsset(request, index_html_gz_mime, index_html_gz, index_html_gz_len);
+    });
+    serveAsset("/wifisetup", wifi_html_gz_mime, wifi_html_gz, wifi_html_gz_len);
+    serveAsset("/status", index_html_gz_mime, index_html_gz, index_html_gz_len);
+    serveAsset("/backgroundCanvas.js", backgroundCanvas_js_gz_mime, backgroundCanvas_js_gz, backgroundCanvas_js_gz_len);
+    serveAsset("/controls.css", controls_css_gz_mime, controls_css_gz, controls_css_gz_len);
+    serveAsset("/dashboard.js", dashboard_js_gz_mime, dashboard_js_gz, dashboard_js_gz_len);
+    serveAsset("/debug.html", debug_html_gz_mime, debug_html_gz, debug_html_gz_len);
+    serveAsset("/device.html", device_html_gz_mime, device_html_gz, device_html_gz_len);
+    serveAsset("/firmware.html", firmware_html_gz_mime, firmware_html_gz, firmware_html_gz_len);
+    serveAsset("/heater.html", heater_html_gz_mime, heater_html_gz, heater_html_gz_len);
+    serveAsset("/index.html", index_html_gz_mime, index_html_gz, index_html_gz_len);
+    serveAsset("/mqtt.html", mqtt_html_gz_mime, mqtt_html_gz, mqtt_html_gz_len);
+    serveAsset("/settings.html", settings_html_gz_mime, settings_html_gz, settings_html_gz_len);
+    serveAsset("/style.css", style_css_gz_mime, style_css_gz, style_css_gz_len);
+    serveAsset("/webserial.html", webserial_html_gz_mime, webserial_html_gz, webserial_html_gz_len);
+    serveAsset("/wifi.html", wifi_html_gz_mime, wifi_html_gz, wifi_html_gz_len);
+    _server.on("/api/settings/sensors", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument result = scanTemperatureSensors();
+        result["flow"] = _settings.get.flowSensorRom();
+        result["return"] = _settings.get.returnSensorRom();
+        sendJson(request, result);
+    });
+
+    _server.on("/api/settings/sensors", HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (!request->hasParam("flow", true) || !request->hasParam("return", true))
+            return request->send(400, "text/plain", "Both sensor assignments are required.");
+
+        const String flow = request->getParam("flow", true)->value();
+        const String returnSensor = request->getParam("return", true)->value();
+        const JsonDocument detected = scanTemperatureSensors();
+        const JsonArrayConst sensors = detected["sensors"].as<JsonArrayConst>();
+        if ((!flow.isEmpty() && flow == returnSensor) ||
+            !validSensorChoice(sensors, flow, _settings.get.flowSensorRom()) ||
+            !validSensorChoice(sensors, returnSensor, _settings.get.returnSensorRom()))
+            return request->send(400, "text/plain", "Select two different detected sensors.");
+
+        _settings.set.flowSensorRom(flow);
+        _settings.set.returnSensorRom(returnSensor);
+        if (!_settings.save())
+            return request->send(500, "text/plain", "Could not save sensor assignments.");
+        request->send(200, "text/plain", "Sensor assignments saved.");
+    });
+
+    _server.on("/api/settings/backup", HTTP_GET, [](AsyncWebServerRequest *request) {
+        auto *response = request->beginResponse(200, "application/json", _settings.backup(true));
+        response->addHeader("Cache-Control", "no-store");
+        response->addHeader("Content-Disposition", "attachment; filename=hcalory-wh-a-settings.json");
+        request->send(response);
+    });
+
+    _server.on("/api/settings/restore", HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (!request->hasParam("backup", true))
+            return request->send(400, "text/plain", "Choose a settings backup.");
+        const String &backup = request->getParam("backup", true)->value();
+        if (backup.length() > 8192)
+            return request->send(413, "text/plain", "Settings backup is too large.");
+        JsonDocument parsed;
+        if (deserializeJson(parsed, backup) ||
+            (!parsed["network"].is<JsonObject>() && !parsed["mqtt"].is<JsonObject>() &&
+             !parsed["device"].is<JsonObject>()) ||
+            !_settings.restore(backup, true))
+            return request->send(400, "text/plain", "Invalid settings backup.");
+        g_restartAt = millis() + 2000;
+        request->send(200, "text/plain", "Settings restored. The device will restart.");
+    });
+
+    _server.on("/api/ping", HTTP_GET, [](AsyncWebServerRequest *request) {
+        request->send(200, "application/json", "{\"ok\":true}");
+    });
+    _server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument status;
+        status["apMode"] = _wifiManager.isInApMode();
+        status["ip"] = _wifiManager.ipAddress();
+        status["heater_connected"] = false;
+        String json;
+        serializeJson(status, json);
+        request->send(200, "application/json", json);
+    });
+    _server.on("/netconf.json", HTTP_GET, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        JsonDocument doc;
+        doc["apMode"] = _wifiManager.isInApMode();
+        doc["deviceName"] = _settings.get.deviceName();
+        doc["ssid0"] = _settings.get.wifiSsid0();
+        doc["pass0Set"] = *_settings.get.wifiPassword0() != 0;
+        doc["bssid0"] = _settings.get.wifiBssid0();
+        doc["bssidLock"] = _settings.get.wifiBssidLock();
+        doc["ssid1"] = _settings.get.wifiSsid1();
+        doc["pass1Set"] = *_settings.get.wifiPassword1() != 0;
+        doc["bssid1"] = _settings.get.wifiBssid1();
+
+        IPAddress ip;
+        IPAddress subnet;
+        IPAddress gateway;
+        IPAddress dns;
+        doc["ip"] = (ip.fromString(_settings.get.staticIP()) && ip != IPAddress(0, 0, 0, 0)) ? _settings.get.staticIP() : "";
+        doc["subnet"] = (subnet.fromString(_settings.get.staticSN()) && subnet != IPAddress(0, 0, 0, 0)) ? _settings.get.staticSN() : "";
+        doc["gateway"] = (gateway.fromString(_settings.get.staticGW()) && gateway != IPAddress(0, 0, 0, 0)) ? _settings.get.staticGW() : "";
+        doc["dns"] = (dns.fromString(_settings.get.staticDNS()) && dns != IPAddress(0, 0, 0, 0)) ? _settings.get.staticDNS() : "";
+
+        doc["webUser"] = _settings.get.webUIuser();
+        doc["webPassSet"] = *_settings.get.webUIPassword() != 0;
+        doc["apPasswordSet"] = *_settings.get.apPassword() != 0;
+        doc["lanSupported"] = _wifiManager.hasLanSupport();
+        doc["ethEnabled"] = _settings.get.ethEnabled();
+        doc["ethActive"] = _wifiManager.isEthActive();
+
+        String json;
+        serializeJson(doc, json);
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response); });
+
+    _server.on("/netlist", HTTP_GET, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        const bool force = request->hasParam("force");
+        NetScanCache::startAsyncScanIfNeeded(force);
+        NetScanCache::collectIfFinished();
+
+        const char *emptyPayload = "{\"networks\":[]}";
+        AsyncWebServerResponse *response = nullptr;
+        if (NetScanCache::cacheValid())
+        {
+            response = request->beginResponse(200, "application/json", NetScanCache::json());
+        }
+        else
+        {
+            response = request->beginResponse(200, "application/json", emptyPayload);
+        }
+
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response); });
+
+    _server.on("/submitConfig", HTTP_POST, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        const bool wasApMode = _wifiManager.isInApMode();
+        if (!validateApPassword(request)) return;
+        const String oldApPassword = _settings.get.apPassword();
+        const String oldDeviceName = _settings.get.deviceName();
+        const String oldWifiSsid0 = _settings.get.wifiSsid0();
+        const String oldWifiPassword0 = _settings.get.wifiPassword0();
+        const String oldWifiBssid0 = _settings.get.wifiBssid0();
+        const String oldWifiSsid1 = _settings.get.wifiSsid1();
+        const String oldWifiPassword1 = _settings.get.wifiPassword1();
+        const String oldWifiBssid1 = _settings.get.wifiBssid1();
+        const String oldStaticIp = _settings.get.staticIP();
+        const String oldStaticGw = _settings.get.staticGW();
+        const String oldStaticSn = _settings.get.staticSN();
+        const String oldStaticDns = _settings.get.staticDNS();
+        const bool oldBssidLock = _settings.get.wifiBssidLock();
+        const bool oldEthEnabled = _settings.get.ethEnabled();
+
+        for (int i = 0; i < request->params(); ++i)
+        {
+            const AsyncWebParameter *param = request->getParam(i);
+            const String &name = param->name();
+            const String &value = param->value();
+
+            if (name == "devicename") _settings.set.deviceName(value);
+            else if (name == "ssid0") _settings.set.wifiSsid0(value);
+            else if (name == "bssid0") _settings.set.wifiBssid0(value);
+            else if (name == "bssidLock") _settings.set.wifiBssidLock(value.toInt() != 0);
+            else if (name == "ssid1") _settings.set.wifiSsid1(value);
+            else if (name == "bssid1") _settings.set.wifiBssid1(value);
+            else if (name == "ip") _settings.set.staticIP(value);
+            else if (name == "subnet") _settings.set.staticSN(value);
+            else if (name == "gateway") _settings.set.staticGW(value);
+            else if (name == "dns") _settings.set.staticDNS(value);
+            else if (name == "webUser") _settings.set.webUIuser(value);
+            else if (name == "ethEnabled") _settings.set.ethEnabled(value.toInt() != 0);
+        }
+
+        updatePassword(request, "password0", &SettingsSetter::wifiPassword0);
+        updatePassword(request, "password1", &SettingsSetter::wifiPassword1);
+        updatePassword(request, "webPass", &SettingsSetter::webUIPassword);
+        updatePassword(request, "apPassword", &SettingsSetter::apPassword);
+        _settings.save();
+
+        const bool networkTransportChanged =
+            oldApPassword != String(_settings.get.apPassword()) ||
+            oldWifiSsid0 != String(_settings.get.wifiSsid0()) ||
+            oldWifiPassword0 != String(_settings.get.wifiPassword0()) ||
+            oldWifiBssid0 != String(_settings.get.wifiBssid0()) ||
+            oldWifiSsid1 != String(_settings.get.wifiSsid1()) ||
+            oldWifiPassword1 != String(_settings.get.wifiPassword1()) ||
+            oldWifiBssid1 != String(_settings.get.wifiBssid1()) ||
+            oldStaticIp != String(_settings.get.staticIP()) ||
+            oldStaticGw != String(_settings.get.staticGW()) ||
+            oldStaticSn != String(_settings.get.staticSN()) ||
+            oldStaticDns != String(_settings.get.staticDNS()) ||
+            oldBssidLock != _settings.get.wifiBssidLock() ||
+            oldEthEnabled != _settings.get.ethEnabled();
+        const bool deviceNameChanged = oldDeviceName != String(_settings.get.deviceName());
+        const bool shouldReconfigureNetwork = wasApMode || networkTransportChanged;
+
+        if (deviceNameChanged && !shouldReconfigureNetwork)
+        {
+            _wifiManager.refreshMdns();
+        }
+
+        if (shouldReconfigureNetwork)
+        {
+            g_networkReconfigureAt = millis() + 250;
+            g_pendingNetworkReconfigure = true;
+        }
+
+        JsonDocument response;
+        response["success"] = true;
+        response["restartRequired"] = false;
+        response["connectionMayChange"] = shouldReconfigureNetwork;
+        response["hostName"] = _wifiManager.hostName();
+        response["statusPath"] = "/status";
+        response["statusUrlHint"] = String("http://") + _wifiManager.hostName() + ".local/status";
+        response["statusUrlIpHint"] = "";
+        if (*_settings.get.staticIP())
+        {
+            response["statusUrlIpHint"] = String("http://") + _settings.get.staticIP() + "/status";
+        }
+        response["message"] = shouldReconfigureNetwork
+                                  ? "Network settings saved. Connection is being reconfigured."
+                                  : "Settings saved.";
+        String json;
+        serializeJson(response, json);
+        request->send(200, "application/json", json); });
+
+    auto captiveRedirect = [](AsyncWebServerRequest *request) {
+        if (_wifiManager.isInApMode())
+            request->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
+        else
+            request->send(404, "text/plain", "Not found");
+    };
+    for (const char *path : {"/generate_204", "/gen_204", "/connecttest.txt", "/ncsi.txt",
+                            "/hotspot-detect.html", "/library/test/success.html",
+                            "/canonical.html", "/success.txt"})
+    {
+        _server.on(path, HTTP_GET, captiveRedirect);
+        _server.on(path, HTTP_HEAD, captiveRedirect);
+    }
+
+    _server.onNotFound(captiveRedirect);
+    struct ManualUpdateContext
+    {
+        bool failed;
+        bool rejected;
+        bool complete;
+        size_t bytes;
+    };
+    auto finishUpdate = [](AsyncWebServerRequest *request)
+    {
+        if (!isAuthorized(request))
+            return request->requestAuthentication();
+        auto *ctx = static_cast<ManualUpdateContext *>(request->_tempObject);
+        if (!ctx || ctx->failed || !ctx->complete || ctx->bytes == 0)
+        {
+            firmwareWriter.cancel(request);
+            request->send(ctx && ctx->rejected ? 409 : 500, "application/json", "{\"success\":false}");
+            return;
+        }
+        // Finalize only after the full multipart request has been received, so
+        // a second file cannot leave a committed image behind on rejection.
+        if (!Update.end(true))
+        {
+            firmwareWriter.cancel(request);
+            request->send(500, "application/json", "{\"success\":false}");
+            return;
+        }
+        firmwareWriter.commit(request);
+        g_restartAt = millis() + 500;
+        request->send(200, "application/json", "{\"success\":true}");
+    };
+
+    auto uploadUpdate = [](AsyncWebServerRequest *request, const String &filename,
+                               size_t index, uint8_t *data, size_t len, bool final)
+    {
+        if (_wifiManager.isInApMode() || !isAuthorized(request)) return;
+        auto *ctx = static_cast<ManualUpdateContext *>(request->_tempObject);
+        if (index == 0)
+        {
+            if (ctx)
+            {
+                ctx->failed = true;
+                firmwareWriter.cancel(request);
+                return;
+            }
+            ctx = static_cast<ManualUpdateContext *>(calloc(1, sizeof(ManualUpdateContext)));
+            if (!ctx) return;
+            request->_tempObject = ctx;
+            request->onDisconnect([request]() { firmwareWriter.cancel(request); });
+            if (!firmwareWriter.acquire(request))
+            {
+                ctx->failed = ctx->rejected = true;
+                return;
+            }
+            if (!Update.begin(UPDATE_SIZE_UNKNOWN))
+            {
+                ctx->failed = true;
+                firmwareWriter.cancel(request);
+                return;
+            }
+        }
+        if (!ctx || ctx->failed || ctx->complete) return;
+        if (len && Update.write(data, len) != len)
+        {
+            ctx->failed = true;
+            firmwareWriter.cancel(request);
+            return;
+        }
+        ctx->bytes += len;
+        if (final) ctx->complete = true;
+    };
+
+    _server.on("/update_firmware", HTTP_POST, finishUpdate, uploadUpdate);
+    _server.on("/update", HTTP_POST, finishUpdate, uploadUpdate);
+
+    _server.on("/ota/status", HTTP_GET, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        const String json = _otaUpdater.statusJson();
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response); });
+
+    _server.on("/ota/check", HTTP_POST, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        _otaUpdater.requestCheck();
+        const String json = _otaUpdater.statusJson();
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response); });
+
+    _server.on("/ota/update", HTTP_POST, [](AsyncWebServerRequest *request)
+               {
+        if (!isAuthorized(request))
+        {
+            return request->requestAuthentication();
+        }
+
+        _otaUpdater.startUpdate();
+        const String json = _otaUpdater.statusJson();
+        AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
+        response->addHeader("Cache-Control", "no-store");
+        request->send(response); });
+    _server.begin();
+}
+
+void loop()
+{
+    if (g_pendingNetworkReconfigure && static_cast<int32_t>(millis() - g_networkReconfigureAt.load()) >= 0)
+    {
+        g_pendingNetworkReconfigure = false;
+        _wifiManager.reconfigure();
+    }
+    const uint32_t now = millis();
+    const uint32_t restartAt = g_restartAt.load();
+    if (_otaUpdater.consumeRestartRequest(now) ||
+        (restartAt != 0 && static_cast<int32_t>(now - restartAt) >= 0))
+        ESP.restart();
+    _wifiManager.loop();
+    delay(1);
+}

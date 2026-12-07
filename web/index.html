@@ -1,0 +1,113 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hcalory WH-A</title>
+  <link rel="stylesheet" href="controls.css">
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 1rem;
+      font: 1rem/1.45 system-ui, sans-serif;
+      background: #0a1620;
+      color: #eef5fa;
+    }
+
+    main { width: 100%; max-width: 520px; margin-inline: auto; }
+    h1 { margin: .25rem 0 1rem; text-align: center; font-size: 1.5rem; }
+    h2 { margin: 0; color: #b7c9d8; font-size: 1rem; }
+
+    .panel, #connection {
+      margin: 0 0 .875rem;
+      padding: .875rem;
+      border: 1px solid #304658;
+      border-radius: .875rem;
+      background: #132431;
+    }
+
+    #connection { text-align: center; color: #bad1e2; font-size: .9rem; }
+    dl { margin: .5rem 0 0; }
+    dl > div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: baseline;
+      gap: .75rem;
+      padding: .7rem 0;
+      border-top: 1px solid #304658;
+    }
+
+    [hidden] { display: none; }
+    dt, dd { overflow-wrap: anywhere; }
+    dt { color: #bad1e2; }
+    dd { margin: 0; text-align: right; font-weight: 600; }
+    #current { color: #ffd070; }
+
+    @media (max-width: 360px) {
+      body { padding: .625rem; }
+      dl > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+      dd { text-align: left; }
+    }
+  </style>
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Hcalory WH-A</h1>
+    <p id="connection" role="status">Waiting for heater data</p>
+    <section class="panel" aria-labelledby="heater-heading">
+      <h2 id="heater-heading">Heater overview</h2>
+      <dl>
+        <div><dt>Current temperature</dt><dd id="current">Unavailable</dd></div>
+        <div><dt>Operating mode</dt><dd class="editable-value"><span id="mode">Unavailable</span> <button type="button" id="mode-edit" aria-label="Edit operating mode" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="runtime-card" hidden><dt>Heating time</dt><dd id="runtime">Unavailable</dd></div>
+        <div id="min-card" hidden><dt>P3 minimum temperature</dt><dd class="editable-value"><span id="min">Unavailable</span> <button type="button" data-edit="min" aria-label="Edit minimum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="max-card" hidden><dt>P3 maximum temperature</dt><dd class="editable-value"><span id="max">Unavailable</span> <button type="button" data-edit="max" aria-label="Edit maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+      </dl>
+    </section>
+    <section class="panel" aria-labelledby="sensor-heading">
+      <h2 id="sensor-heading">Temperature sensors</h2>
+      <dl>
+        <div><dt>Flow temperature</dt><dd id="flow">Unavailable</dd></div>
+        <div><dt>Return temperature</dt><dd id="return">Unavailable</dd></div>
+      </dl>
+    </section>
+    <section class="panel" aria-labelledby="fault-heading">
+      <h2 id="fault-heading">Diagnostics</h2>
+      <dl>
+        <div><dt>Fault status</dt><dd id="fault">Unavailable</dd></div>
+      </dl>
+    </section>
+    <dialog id="mode-dialog" aria-labelledby="mode-dialog-title">
+      <h2 id="mode-dialog-title">Change working mode</h2>
+      <form method="dialog">
+        <label for="mode-input">Working mode</label>
+        <select id="mode-input" autofocus>
+          <option value="P1">P1 · Normal</option>
+          <option value="P2">P2 · Cycle</option>
+          <option value="P3">P3 · Constant temperature</option>
+        </select>
+        <button value="confirm">Confirm mode change</button>
+        <button value="cancel">Cancel</button>
+      </form>
+    </dialog>
+    <dialog id="temperature-dialog" aria-labelledby="temperature-title">
+      <h2 id="temperature-title">Edit temperature</h2>
+      <form id="temperature-form">
+        <label for="temperature-input">Temperature (°C)</label>
+        <div class="stepper">
+          <button type="button" data-step="-1" aria-label="Decrease temperature">−</button>
+          <input id="temperature-input" type="number" step="1" required autofocus>
+          <button type="button" data-step="1" aria-label="Increase temperature">+</button>
+        </div>
+        <p id="temperature-error" role="status" hidden></p>
+        <button type="submit">Apply temperature</button>
+        <button type="button" id="temperature-cancel">Cancel</button>
+      </form>
+    </dialog>
+    <a class="button" href="settings.html">Settings</a>
+  </main>
+</body>
+</html>

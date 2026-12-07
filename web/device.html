@@ -1,0 +1,88 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device Settings · Hcalory WH-A</title>
+  <link rel="stylesheet" href="controls.css">
+</head>
+<body class="settings">
+  <main>
+    <h1>Device Settings</h1>
+    <section class="settings-fields" aria-label="Device Settings">
+      <h2>Temperature sensors</h2>
+      <form id="sensor-form">
+        <label>Flow sensor<select name="flow" id="flow-sensor" disabled></select></label>
+        <label>Return sensor<select name="return" id="return-sensor" disabled></select></label>
+        <button id="save-sensors" disabled>Save assignments</button>
+        <button type="button" id="scan-sensors">Rescan sensors</button>
+      </form>
+      <p id="sensor-status" role="status"></p>
+    </section>
+    <a class="button" href="settings.html">Back to settings</a>
+  </main>
+  <script>
+    const sensorForm = document.getElementById("sensor-form");
+    const flow = document.getElementById("flow-sensor");
+    const returning = document.getElementById("return-sensor");
+    const saveSensors = document.getElementById("save-sensors");
+    const scanSensors = document.getElementById("scan-sensors");
+    const sensorStatus = document.getElementById("sensor-status");
+    const sensorApi = "/api/settings/sensors";
+
+    function fillOptions(select, detected, saved) {
+      select.replaceChildren(new Option("Unassigned", ""));
+      for (const address of detected) select.add(new Option(address, address));
+      if (saved && !detected.includes(saved)) {
+        select.add(new Option(saved + " (not detected)", saved));
+      }
+      select.value = saved || "";
+    }
+
+    async function loadSensors() {
+      scanSensors.disabled = true;
+      saveSensors.disabled = true;
+      flow.disabled = returning.disabled = true;
+      sensorStatus.textContent = "Scanning the 1-Wire bus…";
+      try {
+        const response = await fetch(sensorApi, { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        fillOptions(flow, data.sensors, data.flow);
+        fillOptions(returning, data.sensors, data.return);
+        flow.disabled = returning.disabled = saveSensors.disabled = false;
+        sensorStatus.textContent = data.sensors.length
+          ? "Select the sensor for each measurement point."
+          : "No DS18B20 sensors detected.";
+      } catch {
+        sensorStatus.textContent = "Connect to the ESP32 web interface to scan for sensors.";
+      } finally {
+        scanSensors.disabled = false;
+      }
+    }
+
+    scanSensors.addEventListener("click", loadSensors);
+    sensorForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (flow.value && flow.value === returning.value) {
+        sensorStatus.textContent = "Select different sensors for flow and return.";
+        return;
+      }
+      const body = new URLSearchParams(new FormData(sensorForm));
+      saveSensors.disabled = true;
+      scanSensors.disabled = true;
+      try {
+        const response = await fetch(sensorApi, { method: "POST", body });
+        sensorStatus.textContent = await response.text();
+      } catch {
+        sensorStatus.textContent = "Could not save sensor assignments.";
+      } finally {
+        saveSensors.disabled = false;
+        scanSensors.disabled = false;
+      }
+    });
+
+    loadSensors();
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+#pragma once
+#define PIN_INVERTER_RX_DEFAULT -1
+#define PIN_INVERTER_TX_DEFAULT -1
+#define PIN_INVERTER_DE_DEFAULT -1
+#define PIN_DS18B20 21
+#define PIN_LED_STATUS 2

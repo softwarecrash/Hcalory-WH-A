@@ -1,0 +1,24 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MQTT Settings · Hcalory WH-A</title>
+  <link rel="stylesheet" href="controls.css">
+</head>
+<body class="settings">
+  <main>
+    <h1>MQTT Settings</h1>
+    <section class="settings-fields" aria-label="MQTT Settings">
+      <p>Local preview. Changes are not saved.</p>
+      <label>Broker host<input type="text" autocomplete="off"></label>
+      <label>Broker port<input type="number" min="1" max="65535" value="1883"></label>
+      <label>Username<input type="text" autocomplete="off"></label>
+      <label>Password<input type="password" autocomplete="off"></label>
+      <label>Topic prefix<input type="text" value="hcalory-wh-a"></label>
+      <label class="checkbox"><input type="checkbox"> Home Assistant discovery</label>
+    </section>
+    <a class="button" href="settings.html">Back to settings</a>
+  </main>
+</body>
+</html>

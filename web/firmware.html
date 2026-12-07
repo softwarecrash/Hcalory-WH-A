@@ -1,0 +1,421 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Firmware Update</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .btn-slot { position: relative; width: 100%; min-height: 46px; }
+    .btn-slot > .btn,
+    .btn-slot > .progress-wrap { position: absolute; inset: 0; }
+    .btn-slot > .progress-wrap { margin-top: 0; padding: 6px 10px; display: none; }
+
+    .btn-slot .progress-bar {
+      display: block;
+      width: 100%;
+      height: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .btn-slot .progress-bar > span {
+      display: block;
+      width: 0%;
+      height: 100%;
+      background: var(--ea-primary);
+      transition: width .25s ease;
+    }
+
+    .btn-slot .progress-label {
+      margin-top: 6px;
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--ea-text-2);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="particleCanvas"></canvas>
+
+  <div id="container">
+    <header id="header">
+      <a href="settings.html" aria-label="Back to settings">←</a>
+      <h1>Firmware Update</h1>
+    </header>
+
+
+
+    <div class="panel">
+      <div class="detailSplitter">Online Update</div>
+      <p class="hint">
+        Check for updates from GitHub and install the latest OTA package.
+      </p>
+
+      <div class="button-stack actions">
+        <div class="btn-slot">
+          <button type="button" class="btn" id="otaUpdateBtn" disabled>Update Now</button>
+          <div class="progress-wrap" id="otaProgressWrap" aria-live="polite">
+            <div class="progress-bar"><span id="otaProgressBar"></span></div>
+            <div class="progress-label">
+              <span id="otaProgressText">0%</span>
+              <span id="otaProgressSize">0 / 0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="detailSplitter">Manual Firmware Update</div>
+      <p class="hint">
+        Select a firmware file (*.ota) and start the update.
+        The device will reboot automatically after a successful upload.
+      </p>
+
+      <div class="field-group">
+        <input type="file" id="fwFile" accept=".ota" style="display:none" />
+      </div>
+
+      <div class="button-stack actions">
+        <div class="btn-slot">
+          <button type="button" class="btn" id="fwUploadBtn">Choose Firmware (.ota)</button>
+          <div class="progress-wrap" id="fwProgressWrap" aria-live="polite">
+            <div class="progress-bar"><span id="fwProgressBar"></span></div>
+            <div class="progress-label">
+              <span id="fwProgressText">0%</span>
+              <span id="fwProgressSize">0 / 0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="fwStatus" class="hint" style="margin-top:0.5rem;"></div>
+    </div>
+
+    <div class="panel">
+      <h2 class="panel-title">Backup &amp; Restore</h2>
+      <p class="hint">The backup contains passwords. Store it securely.</p>
+      <div class="button-stack">
+        <a class="btn" href="/api/settings/backup" download>Download configuration</a>
+      </div>
+      <form id="restore-form">
+        <label for="restore-file">Restore configuration</label>
+        <input id="restore-file" type="file" accept=".json,application/json" required>
+        <button class="btn" id="restore-submit">Restore settings</button>
+      </form>
+      <p id="restore-status" class="hint" role="status"></p>
+    </div>
+    <div class="button-stack"><a class="btn btn-outline" href="settings.html">Back to settings</a></div>
+  </div>
+
+  <script src="/backgroundCanvas.js"></script>
+  <script>
+    function setFwStatus(message, isError) {
+      const element = document.getElementById('fwStatus');
+      element.textContent = message || '';
+      element.style.color = isError ? 'var(--ea-warning)' : 'var(--ea-text-2)';
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "0 B";
+      const units = ["B", "KB", "MB", "GB"];
+      let idx = 0;
+      let value = bytes;
+      while (value >= 1024 && idx < units.length - 1) {
+        value /= 1024;
+        idx++;
+      }
+      return value.toFixed(value >= 10 || idx === 0 ? 0 : 1) + " " + units[idx];
+    }
+
+    function setProgress(percent, loaded, total) {
+      const pct = Math.max(0, Math.min(100, percent || 0));
+      document.getElementById("fwProgressBar").style.width = pct.toFixed(1) + "%";
+      document.getElementById("fwProgressText").textContent = pct.toFixed(0) + "%";
+      document.getElementById("fwProgressSize").textContent =
+        formatBytes(loaded || 0) + " / " + formatBytes(total || 0);
+    }
+
+    function setFirmwareBusy(busy) {
+      const btn = document.getElementById("fwUploadBtn");
+      const wrap = document.getElementById("fwProgressWrap");
+      btn.disabled = busy;
+      document.getElementById("fwFile").disabled = busy;
+      btn.style.display = busy ? "none" : "block";
+      wrap.style.display = busy ? "block" : "none";
+    }
+
+    function setOtaProgress(percent, loaded, total) {
+      const pct = Math.max(0, Math.min(100, percent || 0));
+      document.getElementById("otaProgressBar").style.width = pct.toFixed(1) + "%";
+      document.getElementById("otaProgressText").textContent = pct.toFixed(0) + "%";
+      document.getElementById("otaProgressSize").textContent =
+        formatBytes(loaded || 0) + " / " + formatBytes(total || 0);
+    }
+
+    let otaSuccessRedirected = false;
+    let rebootWatchActive = false;
+    let rebootWatchTimer = null;
+    let rebootWatchSeenDown = false;
+    let rebootWatchBaseUptime = null;
+
+    async function fetchPingStatus() {
+      try {
+        const res = await fetch("/api/ping?ts=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) return { ok: false };
+        const json = await res.json();
+        return {
+          ok: true,
+          uptimeMs: Number(json.uptimeMs) || 0
+        };
+      } catch {
+        return { ok: false };
+      }
+    }
+
+    function stopRebootWatch() {
+      if (rebootWatchTimer) {
+        clearTimeout(rebootWatchTimer);
+        rebootWatchTimer = null;
+      }
+      rebootWatchActive = false;
+    }
+
+    async function watchRebootAndRedirect() {
+      if (rebootWatchActive) return;
+
+      rebootWatchActive = true;
+      rebootWatchSeenDown = false;
+      rebootWatchBaseUptime = null;
+
+      const first = await fetchPingStatus();
+      if (first.ok) {
+        rebootWatchBaseUptime = first.uptimeMs;
+      } else {
+        rebootWatchSeenDown = true;
+      }
+
+      const startedAt = Date.now();
+      const deadlineMs = 3 * 60 * 1000;
+      setFwStatus("Firmware installed. Waiting for restart...", false);
+
+      const tick = async () => {
+        const ping = await fetchPingStatus();
+        if (!ping.ok) {
+          rebootWatchSeenDown = true;
+          setFwStatus("Device restarting...", false);
+          rebootWatchTimer = setTimeout(tick, 900);
+          return;
+        }
+
+        const rebootByUptime =
+          rebootWatchBaseUptime !== null &&
+          ping.uptimeMs > 0 &&
+          ping.uptimeMs + 3000 < rebootWatchBaseUptime;
+
+        if (rebootWatchSeenDown || rebootByUptime) {
+          stopRebootWatch();
+          location.href = "/";
+          return;
+        }
+
+        if ((Date.now() - startedAt) > deadlineMs) {
+          stopRebootWatch();
+          location.href = "/";
+          return;
+        }
+
+        rebootWatchTimer = setTimeout(tick, 900);
+      };
+
+      rebootWatchTimer = setTimeout(tick, 900);
+    }
+
+    let otaState = "idle";
+    function updateOtaUi(json) {
+      if (!json) return;
+      const updateBtn = document.getElementById("otaUpdateBtn");
+      const progressWrap = document.getElementById("otaProgressWrap");
+
+      const state = json.state || "idle";
+      otaState = state;
+      const busy = !!json.busy;
+      const latest = json.latest || "-";
+      const error = json.error || "";
+
+      if (state === "checking") {
+        updateBtn.textContent = "Checking for update...";
+        updateBtn.disabled = true;
+      } else if (state === "update_available") {
+        updateBtn.textContent = "Update to v" + latest;
+        updateBtn.disabled = busy;
+      } else if (state === "downloading") {
+        updateBtn.textContent = "Updating...";
+        updateBtn.disabled = true;
+      } else if (state === "success") {
+        updateBtn.textContent = "Update complete";
+        updateBtn.disabled = true;
+        if (!otaSuccessRedirected) {
+          otaSuccessRedirected = true;
+          setOtaProgress(100, json.bytesTotal || json.bytesDone || 0, json.bytesTotal || json.bytesDone || 0);
+          setFwStatus("OTA complete. Waiting for restart...", false);
+          watchRebootAndRedirect();
+        }
+      } else if (state === "error") {
+        updateBtn.textContent = "Retry update check";
+        updateBtn.disabled = busy;
+        setFwStatus(error || "Update check failed.", true);
+      } else if (state === "up_to_date") {
+        updateBtn.textContent = "Up to date";
+        updateBtn.disabled = true;
+      } else {
+        updateBtn.textContent = "Update Now";
+        updateBtn.disabled = true;
+      }
+
+      const showProgress = (state === "downloading" || state === "success");
+      progressWrap.style.display = showProgress ? "block" : "none";
+      updateBtn.style.display = showProgress ? "none" : "block";
+
+      setOtaProgress(json.progress || 0, json.bytesDone || 0, json.bytesTotal || 0);
+    }
+
+    let otaPollHandle = null;
+    function startOtaPoll() {
+      if (otaPollHandle) return;
+      otaPollHandle = setInterval(fetchOtaStatus, 1500);
+    }
+
+    function stopOtaPoll() {
+      if (!otaPollHandle) return;
+      clearInterval(otaPollHandle);
+      otaPollHandle = null;
+    }
+
+    async function fetchOtaStatus() {
+      try {
+        const res = await fetch("/ota/status", { cache: "no-store" });
+        if (!res.ok) throw new Error("Update status failed: " + res.status);
+        const json = await res.json();
+        updateOtaUi(json);
+        if (!json.busy) stopOtaPoll();
+      } catch (error) {
+        stopOtaPoll();
+        updateOtaUi({state: "error", error: error.message || "Update status unavailable."});
+      }
+    }
+
+    async function requestOtaCheck() {
+      setFwStatus("Checking GitHub release...", false);
+      try {
+        const res = await fetch("/ota/check", { method: "POST", cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.state !== "error") setFwStatus("", false);
+          updateOtaUi(json);
+          startOtaPoll();
+        } else {
+          updateOtaUi({state: "error", error: "Update check failed: " + res.status});
+        }
+      } catch {
+        updateOtaUi({state: "error", error: "Update check failed. Device unreachable."});
+      }
+    }
+
+    function startFirmwareUpload(file) {
+      setFirmwareBusy(true);
+      setProgress(0, 0, file.size || 0);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/update_firmware");
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) {
+          setProgress((event.loaded / event.total) * 100, event.loaded, event.total);
+        }
+      });
+      xhr.onload = () => {
+        if (xhr.status === 200) {
+          setFirmwareBusy(true);
+          setProgress(100, file.size || 0, file.size || 0);
+          setFwStatus("Firmware uploaded. Rebooting...", false);
+          watchRebootAndRedirect();
+        } else {
+          setFirmwareBusy(false);
+          setFwStatus("Firmware upload failed: " + xhr.status, true);
+        }
+      };
+      xhr.onerror = () => {
+        setFirmwareBusy(false);
+        setFwStatus("Firmware upload failed.", true);
+      };
+
+      const data = new FormData();
+      data.append("firmware", file);
+      xhr.send(data);
+    }
+
+    document.getElementById("fwUploadBtn").addEventListener("click", () => {
+      if (document.getElementById("fwUploadBtn").disabled) return;
+      document.getElementById("fwFile").click();
+    });
+
+    document.getElementById("fwFile").addEventListener("change", () => {
+      const file = document.getElementById("fwFile").files[0];
+      if (!file) return;
+      startFirmwareUpload(file);
+    });
+
+    document.getElementById("otaUpdateBtn").addEventListener("click", async () => {
+      if (otaState === "error") return requestOtaCheck();
+      if (otaState !== "update_available") return;
+      try {
+        const res = await fetch("/ota/update", { method: "POST", cache: "no-store" });
+        if (res.ok) {
+          updateOtaUi(await res.json());
+          setFwStatus("Update started. Downloading...", false);
+          startOtaPoll();
+        } else {
+          setFwStatus("Update start failed: " + res.status, true);
+        }
+      } catch {
+        setFwStatus("Update start failed.", true);
+      }
+    });
+
+    (function () {
+      fetchOtaStatus();
+      requestOtaCheck();
+    })();
+
+  </script>
+  <script>
+    document.getElementById("restore-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const file = document.getElementById("restore-file").files[0];
+      const status = document.getElementById("restore-status");
+      const button = document.getElementById("restore-submit");
+      if (!file || file.size > 8192) {
+        status.textContent = "Choose a settings backup of up to 8 KB.";
+        return;
+      }
+      if (!window.confirm("Restore the selected backup and restart the device?")) return;
+      button.disabled = true;
+      try {
+        const backup = await file.text();
+        JSON.parse(backup);
+        const response = await fetch("/api/settings/restore", {
+          method: "POST",
+          body: new URLSearchParams({ backup })
+        });
+        status.textContent = await response.text();
+        if (!response.ok) button.disabled = false;
+      } catch {
+        status.textContent = "Could not load or restore the settings backup.";
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

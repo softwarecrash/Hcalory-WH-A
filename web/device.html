@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Device Settings · Hcalory WH-A</title>
   <link rel="stylesheet" href="controls.css">
+  <script src="backgroundCanvas.js" defer></script>
 </head>
 <body class="settings">
+  <canvas id="particleCanvas" aria-hidden="true"></canvas>
   <main>
     <h1>Device Settings</h1>
     <section class="settings-fields" aria-label="Device Settings">
@@ -18,6 +20,23 @@
         <button type="button" id="scan-sensors">Rescan sensors</button>
       </form>
       <p id="sensor-status" role="status"></p>
+    </section>
+    <section class="settings-fields" aria-label="Heater connection">
+      <h2>Heater connection</h2>
+      <form id="heater-form">
+        <label>RX GPIO<select name="rx" id="heater-rx" disabled></select></label>
+        <label>TX GPIO<select name="tx" id="heater-tx" disabled></select></label>
+        <label>NSLP GPIO<select name="nslp" id="heater-nslp" disabled></select></label>
+        <label>Bus mode<select name="mode" id="heater-mode" disabled>
+          <option value="AUTO">Automatic</option><option value="PASSIVE">Listen only (display connected)</option>
+          <option value="POLL">Polling (display disconnected)</option>
+        </select></label>
+        <label>Polling interval (ms)<input type="number" name="interval" id="heater-interval" min="1000" max="5000" step="1" required disabled></label>
+        <p>Pin changes take effect after restart. NSLP can be unassigned if enabled externally.</p>
+        <p id="heater-defaults"></p>
+        <button id="save-heater" disabled>Save and restart</button>
+      </form>
+      <p id="heater-status" role="status"></p>
     </section>
     <a class="button" href="settings.html">Back to settings</a>
   </main>
@@ -81,6 +100,48 @@
         scanSensors.disabled = false;
       }
     });
+
+
+    const heaterForm = document.getElementById("heater-form");
+    const heaterStatus = document.getElementById("heater-status");
+    function heaterPinOptions(id, pins, saved, allowUnassigned) {
+      const select = document.getElementById(id);
+      select.replaceChildren();
+      if (allowUnassigned) select.add(new Option("Unassigned (external enable)", "-1"));
+      for (const pin of pins) select.add(new Option("GPIO " + pin, String(pin)));
+      if (!pins.includes(saved) && !(allowUnassigned && saved === -1))
+        select.add(new Option("GPIO " + saved + " (unavailable; choose another)", String(saved)));
+      select.value = String(saved);
+    }
+    async function loadHeaterConfig() {
+      try {
+        const response = await fetch("/api/heater/config", {cache: "no-store"});
+        if (!response.ok) throw new Error("Could not load heater connection.");
+        const data = await response.json();
+        heaterPinOptions("heater-rx", data.allowedPins, data.rx, false);
+        heaterPinOptions("heater-tx", data.allowedPins, data.tx, false);
+        heaterPinOptions("heater-nslp", data.allowedPins, data.nslp, true);
+        document.getElementById("heater-mode").value = data.mode;
+        document.getElementById("heater-interval").value = Math.max(1000, data.interval);
+        document.getElementById("heater-defaults").textContent = `Build defaults: RX ${data.defaults.rx}, TX ${data.defaults.tx}, NSLP ${data.defaults.nslp}.`;
+        for (const control of heaterForm.elements) control.disabled = false;
+      } catch (error) { heaterStatus.textContent = error.message; }
+    }
+    heaterForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = new URLSearchParams(new FormData(heaterForm));
+      const pins = [body.get("rx"), body.get("tx"), body.get("nslp")].filter(pin => pin !== "-1");
+      if (new Set(pins).size !== pins.length) {
+        heaterStatus.textContent = "Choose different GPIOs for RX, TX and NSLP."; return;
+      }
+      document.getElementById("save-heater").disabled = true;
+      try {
+        const response = await fetch("/api/heater/config", {method: "POST", body});
+        heaterStatus.textContent = await response.text();
+      } catch { heaterStatus.textContent = "Could not save heater connection."; }
+      finally { document.getElementById("save-heater").disabled = false; }
+    });
+    loadHeaterConfig();
 
     loadSensors();
   </script>

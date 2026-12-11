@@ -1,5 +1,15 @@
 ﻿const field = (id) => document.getElementById(id);
 const unavailable = "Unavailable";
+let liveStatus = {};
+let lastWebSuccess = 0;
+let powerSubmitting = false;
+let powerCommandId = null;
+let settingsSubmitting = false;
+let settingsCommandId = null;
+function wantsStop(status) {
+  return status.state_raw !== 0xF0 ||
+    (status.power_command?.power === "on" && ["queued", "awaiting_reply"].includes(status.power_command.result));
+}
 const modeNames = { P1: "Normal", P2: "Cycle", P3: "Constant temperature" };
 
 function temperature(value) {
@@ -16,14 +26,37 @@ function render(status, demo = false) {
   const connected = status.heater_connected === true;
   const mode = connected && ["P1", "P2", "P3"].includes(status.mode) ? status.mode : null;
   field("connection").textContent = demo ? "Demo data" : connected ? "Heater connected" : "Heater data unavailable";
+  field("voltage").textContent = connected && Number.isFinite(status.supply_voltage_v) ? status.supply_voltage_v.toFixed(2) + " V" : unavailable;
+  field("exhaust").textContent = connected && Number.isFinite(status.exhaust_temperature_c) ? status.exhaust_temperature_c.toFixed(0) + " \u00b0C" : unavailable;
+  for (const byte of [7, 12]) {
+    const value = status["sensor_byte" + byte + "_fahrenheit_c"];
+    const raw = status["sensor_byte" + byte + "_raw"];
+    field("sensor-byte" + byte).textContent = connected && Number.isFinite(value)
+      ? temperature(value) + (Number.isFinite(raw) ? " (raw " + raw + ")" : "") : unavailable;
+  }
   field("current").textContent = temperature(connected ? status.current_temperature_c : null);
   field("mode").textContent = mode ? mode + " · " + modeNames[mode] : unavailable;
-  field("runtime-edit").disabled = !demo;
+  const editable = demo || (status.can_settings === true && !settingsSubmitting);
+  field("runtime-edit").disabled = !editable;
+  field("p1-max-card").hidden = mode !== "P1";
+  field("p1-max").textContent = temperature(status.p1_max_temperature_c);
   const running = connected && status.heater_running === true;
-  field("heater-state").textContent = running ? "Running"
+  field("heater-state").textContent = !demo && connected && status.heater_state ? status.heater_state : running ? "Running"
     : connected && status.heater_running === false ? "Stopped" : unavailable;
-  field("power-button").disabled = !demo;
-  field("power-button").textContent = running ? "Stop heater" : "Start heater";
+  if (!demo) liveStatus = status;
+  const stopping = demo ? running : wantsStop(status);
+  field("power-button").disabled = demo ? false : powerSubmitting || !(stopping ? status.can_stop : status.can_start);
+  field("power-button").textContent = stopping ? "Stop heater" : "Start heater";
+  field("power-button").title = demo ? "" : status.control_reason || "";
+  if (!demo && status.power_command?.id === powerCommandId) {
+    const messages = {
+      queued: "Power command queued.", awaiting_reply: "Waiting for heater acknowledgement...",
+      confirmed: status.power_command.power === "on" ? "Start acknowledged by heater." : "Stop acknowledged by heater.",
+      unconfirmed: "No matching acknowledgement. Check heater state before retrying.",
+      expired_without_sending: "Command expired without sending.", write_failed: "Command transmission failed."
+    };
+    field("power-status").textContent = messages[status.power_command.result] || "";
+  }
   const remaining = status.remaining_seconds;
   field("remaining-card").hidden = mode !== "P1" || !running || !Number.isFinite(remaining);
   if (Number.isFinite(remaining)) {
@@ -34,16 +67,22 @@ function render(status, demo = false) {
   field("runtime-card").hidden = mode !== "P1";
   field("runtime").textContent = Number.isFinite(status.heating_time_minutes)
     ? status.heating_time_minutes + " min" : unavailable;
-  field("mode-edit").disabled = !demo;
+  field("mode-edit").disabled = !editable;
   for (const control of document.querySelectorAll("[data-edit]")) {
-    control.disabled = !demo;
+    control.disabled = !editable;
   }
-  field("min-card").hidden = mode !== "P3";
-  field("max-card").hidden = mode !== "P3";
-  field("min").textContent = temperature(status.p3_min_temperature_c);
-  field("max").textContent = temperature(status.p3_max_temperature_c);
+  field("min-card").hidden = mode !== "P2" && mode !== "P3";
+  field("max-card").hidden = mode !== "P2" && mode !== "P3";
+  field("min").textContent = temperature(status.min_temperature_c ?? status.p3_min_temperature_c);
+  field("max").textContent = temperature(status.max_temperature_c ?? status.p3_max_temperature_c);
   field("flow").textContent = temperature(status.flow_temperature_c);
   field("return").textContent = temperature(status.return_temperature_c);
+  if (!demo && settingsCommandId !== null && status.settings_command?.id === settingsCommandId) {
+    const messages = {queued: "Settings queued.", awaiting_reply: "Waiting for settings readback...",
+      confirmed: "Settings confirmed by heater.", unconfirmed: "No matching settings readback. Check reported values before retrying.",
+      expired_without_sending: "Settings expired without sending.", write_failed: "Settings transmission failed."};
+    field("settings-status").textContent = messages[status.settings_command.result] || "";
+  }
   field("fault").textContent = faultText(connected ? status.fault : null);
 }
 
@@ -51,11 +90,20 @@ async function refresh() {
   try {
     const response = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error("Status request failed");
-    render(await response.json());
+    const status = await response.json();
+    render(status);
+    lastWebSuccess = Date.now();
   } catch {
-    render({});
+    // Retain readings briefly, visibly marked stale; never permit stale control.
+    if (!lastWebSuccess || Date.now() - lastWebSuccess >= 10000) render({});
+    field("connection").textContent = lastWebSuccess && Date.now() - lastWebSuccess < 10000
+      ? "Web connection interrupted - showing last readings (stale)"
+      : "Web connection unavailable - reconnecting";
+    liveStatus = {};
+    field("power-button").disabled = true;
+    for (const control of document.querySelectorAll("[data-edit], #runtime-edit, #mode-edit")) control.disabled = true;
   } finally {
-    setTimeout(refresh, 2000);
+    setTimeout(refresh, 1000);
   }
 }
 
@@ -65,8 +113,14 @@ if (Object.hasOwn(modeNames, demoMode)) {
   const demo = {
     heater_connected: true,
     current_temperature_c: 42.5,
+    supply_voltage_v: 12.38,
+    exhaust_temperature_c: 25,
+    sensor_byte7_raw: 73, sensor_byte12_raw: 73,
+    sensor_byte7_fahrenheit_c: (73 - 32) * 5 / 9,
+    sensor_byte12_fahrenheit_c: (73 - 32) * 5 / 9,
     mode: demoMode,
     heating_time_minutes: 30,
+    p1_max_temperature_c: 80,
     heater_running: false,
     remaining_seconds: null,
     p3_min_temperature_c: 35,
@@ -157,7 +211,7 @@ if (Object.hasOwn(modeNames, demoMode)) {
       editingLimit = button.dataset.edit;
       const minimum = editingLimit === "min";
       field("temperature-title").textContent = minimum ? "Edit minimum temperature" : "Edit maximum temperature";
-      temperatureInput.value = minimum ? demo.p3_min_temperature_c : demo.p3_max_temperature_c;
+      temperatureInput.value = editingLimit === "p1max" ? demo.p1_max_temperature_c : minimum ? demo.p3_min_temperature_c : demo.p3_max_temperature_c;
       temperatureError.hidden = true;
       temperatureDialog.showModal();
     });
@@ -171,6 +225,9 @@ if (Object.hasOwn(modeNames, demoMode)) {
   field("temperature-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const value = temperatureInput.valueAsNumber;
+    if (editingLimit === "p1max") {
+      demo.p1_max_temperature_c = value; render(demo, true); temperatureDialog.close(); return;
+    }
     const minimum = editingLimit === "min" ? value : demo.p3_min_temperature_c;
     const maximum = editingLimit === "max" ? value : demo.p3_max_temperature_c;
     if (minimum > maximum) {
@@ -186,5 +243,107 @@ if (Object.hasOwn(modeNames, demoMode)) {
 } else if (location.protocol === "file:") {
   render({});
 } else {
+  async function sendPower(on) {
+    powerSubmitting = true;
+    powerCommandId = null;
+    render(liveStatus);
+    field("power-status").textContent = "Submitting power command...";
+    try {
+      const response = await fetch("/api/commands", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "set_power", power: on ? "on" : "off", confirmed: on}),
+        signal: AbortSignal.timeout(5000)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.accepted) throw new Error(result.message || "Command rejected.");
+      powerCommandId = result.id;
+      field("power-status").textContent = "Power command queued; waiting for heater.";
+      // Do not infer the physical state from HTTP acceptance.
+    } catch (error) {
+      field("power-status").textContent = error.message + " Check heater state before retrying.";
+    } finally { powerSubmitting = false; render(liveStatus); }
+  }
+  const startDialog = field("start-dialog");
+  field("power-button").addEventListener("click", () => {
+    if (wantsStop(liveStatus)) {
+      if (liveStatus.can_stop) sendPower(false);
+    } else if (liveStatus.can_start) {
+      startDialog.returnValue = "";
+      startDialog.showModal();
+    }
+  });
+  startDialog.addEventListener("close", () => {
+    if (startDialog.returnValue === "start" && liveStatus.can_start) sendPower(true);
+  });
+  // Every edit sends a complete program-specific settings pair from readback.
+  function settingsPayload(mode = liveStatus.mode) {
+    if (mode === "P1") return {action: "set_settings", mode,
+      heating_time_minutes: liveStatus.heating_time_minutes, max_temperature_c: liveStatus.p1_max_temperature_c};
+    return {action: "set_settings", mode, min_temperature_c: liveStatus.min_temperature_c,
+      max_temperature_c: liveStatus.max_temperature_c};
+  }
+  async function sendSettings(payload) {
+    if (!liveStatus.can_settings || settingsSubmitting) return false;
+    settingsSubmitting = true; settingsCommandId = null; render(liveStatus);
+    field("settings-status").textContent = "Submitting settings...";
+    try {
+      const response = await fetch("/api/commands", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(5000)});
+      const result = await response.json();
+      if (!response.ok || !result.accepted) throw new Error(result.message || "Settings rejected.");
+      settingsCommandId = result.id;
+      field("settings-status").textContent = "Settings queued; waiting for heater readback.";
+      return true;
+    } catch (error) {
+      field("settings-status").textContent = error.message + " Check reported values before retrying.";
+      return false;
+    } finally { settingsSubmitting = false; render(liveStatus); }
+  }
+  const modeDialog = field("mode-dialog"), modeInput = field("mode-input");
+  field("mode-edit").addEventListener("click", () => {
+    modeInput.value = liveStatus.mode; modeDialog.returnValue = ""; modeDialog.showModal();
+  });
+  modeDialog.addEventListener("close", () => {
+    if (modeDialog.returnValue === "confirm") sendSettings(settingsPayload(modeInput.value));
+  });
+  let editingMode;
+  const runtimeDialog = field("runtime-dialog");
+  field("runtime-edit").addEventListener("click", () => {
+    editingMode = liveStatus.mode; field("runtime-input").value = liveStatus.heating_time_minutes;
+    runtimeDialog.showModal();
+  });
+  field("runtime-cancel").addEventListener("click", () => runtimeDialog.close());
+  field("runtime-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!field("runtime-form").reportValidity()) return;
+    if (editingMode !== liveStatus.mode) { field("settings-status").textContent = "Program changed; reopen the editor."; return; }
+    const payload = settingsPayload(); payload.heating_time_minutes = field("runtime-input").valueAsNumber;
+    if (await sendSettings(payload)) runtimeDialog.close();
+  });
+  let editingLimit;
+  const temperatureDialog = field("temperature-dialog"), temperatureInput = field("temperature-input");
+  for (const button of document.querySelectorAll("[data-edit]")) button.addEventListener("click", () => {
+    editingLimit = button.dataset.edit; editingMode = liveStatus.mode;
+    field("temperature-title").textContent = editingLimit === "p1max" ? "Edit P1 maximum temperature" :
+      editingLimit === "min" ? "Edit P2/P3 minimum temperature" : "Edit P2/P3 maximum temperature";
+    temperatureInput.value = editingLimit === "p1max" ? liveStatus.p1_max_temperature_c :
+      editingLimit === "min" ? liveStatus.min_temperature_c : liveStatus.max_temperature_c;
+    field("temperature-error").hidden = true; temperatureDialog.showModal();
+  });
+  for (const button of temperatureDialog.querySelectorAll("[data-step]"))
+    button.addEventListener("click", () => temperatureInput.stepUp(Number(button.dataset.step)));
+  field("temperature-cancel").addEventListener("click", () => temperatureDialog.close());
+  field("temperature-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!field("temperature-form").reportValidity()) return;
+    const error = field("temperature-error");
+    if (editingMode !== liveStatus.mode) {error.textContent = "Program changed; reopen the editor."; error.hidden = false; return;}
+    const payload = settingsPayload();
+    payload[editingLimit === "min" ? "min_temperature_c" : "max_temperature_c"] = temperatureInput.valueAsNumber;
+    if (payload.mode !== "P1" && payload.min_temperature_c > payload.max_temperature_c) {
+      error.textContent = "Minimum temperature must be at or below maximum temperature."; error.hidden = false; return;
+    }
+    if (await sendSettings(payload)) temperatureDialog.close();
+  });
   refresh();
 }

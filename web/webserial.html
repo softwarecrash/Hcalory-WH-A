@@ -1,19 +1,15 @@
-﻿<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Web Serial · Hcalory WH-A</title>
-  <link rel="stylesheet" href="controls.css">
-</head>
-<body class="settings">
-  <main>
-    <h1>Web Serial</h1>
-    <section class="settings-fields" aria-label="Web Serial">
-      <p>Local preview. Changes are not saved.</p>
-      <p>Live serial logs require a connected ESP32.</p>
-    </section>
-    <a class="button" href="settings.html">Back to settings</a>
-  </main>
-</body>
-</html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Serial · Hcalory WH-A</title><link rel="stylesheet" href="controls.css">
+<script src="webserial.js" defer></script>  <script src="backgroundCanvas.js" defer></script>
+</head><body class="settings webserial-page">
+  <canvas id="particleCanvas" aria-hidden="true"></canvas><main>
+<h1>Web Serial</h1><section class="settings-fields log-panel" aria-label="Live device log">
+<p id="log-status" role="status">Connecting to device log…</p>
+<div class="log-actions"><button type="button" id="copy-log">Copy log</button>
+<button type="button" id="scroll-lock" aria-pressed="false">Pause autoscroll</button></div>
+<p id="copy-status" role="status"></p>
+<p>Drag the bottom-right corner to resize. Long lines scroll horizontally.</p>
+<pre id="serial-log" class="serial-log" tabindex="0" aria-label="Device log"></pre>
+<p>Application logs are mirrored from the ESP32. USB boot-ROM and framework messages are not included.</p>
+</section><a class="button" href="settings.html">Back to settings</a></main></body></html>

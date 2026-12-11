@@ -1,0 +1,50 @@
+{
+  "description": "Empirical estimate from soldering-iron setpoint versus heater byte 14. Sensor contact temperature was not measured. Not a verified resistance/sensor calibration.",
+  "points": [
+    {
+      "raw_byte14": 10,
+      "iron_setpoint_c": 100
+    },
+    {
+      "raw_byte14": 12,
+      "iron_setpoint_c": 150
+    },
+    {
+      "raw_byte14": 15,
+      "iron_setpoint_c": 200
+    },
+    {
+      "raw_byte14": 17,
+      "iron_setpoint_c": 250
+    },
+    {
+      "raw_byte14": 19,
+      "iron_setpoint_c": 300
+    }
+  ],
+  "method": "Piecewise linear interpolation; linear extrapolation using nearest end segment. No clamping.",
+  "segments": [
+    {
+      "raw_min": null,
+      "raw_max": 12,
+      "formula_c": "25 * raw - 150"
+    },
+    {
+      "raw_min": 12,
+      "raw_max": 15,
+      "formula_c": "150 + (raw - 12) * 50 / 3"
+    },
+    {
+      "raw_min": 15,
+      "raw_max": null,
+      "formula_c": "25 * raw - 175"
+    }
+  ],
+  "ambient_check": {
+    "raw": 7,
+    "estimated_c": 25,
+    "user_room_temperature_approx_c": 20,
+    "included_as_fit_point": false
+  },
+  "source": "Abgastemperatur_Test_20261211_012258.csv and associated notes"
+}

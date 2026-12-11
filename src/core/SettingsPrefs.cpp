@@ -93,7 +93,7 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
+        prefs.begin(group, false); \
         _doc[group][name] = prefs.getBool(key, def); \
         prefs.end(); \
     }
@@ -101,7 +101,7 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
+        prefs.begin(group, false); \
         int32_t value = prefs.getInt(key, def); \
         prefs.end(); \
         if (value < (minv)) value = (minv); \
@@ -112,7 +112,7 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
+        prefs.begin(group, false); \
         uint16_t value = prefs.getUShort(key, static_cast<uint16_t>(def)); \
         prefs.end(); \
         if (value < static_cast<uint16_t>(minv)) value = static_cast<uint16_t>(minv); \
@@ -123,7 +123,7 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
+        prefs.begin(group, false); \
         uint32_t value = prefs.getUInt(key, static_cast<uint32_t>(def)); \
         prefs.end(); \
         if (value < static_cast<uint32_t>(minv)) value = static_cast<uint32_t>(minv); \
@@ -134,7 +134,7 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
+        prefs.begin(group, false); \
         float value = prefs.getFloat(key, static_cast<float>(def)); \
         prefs.end(); \
         if (value < static_cast<float>(minv)) value = static_cast<float>(minv); \
@@ -145,8 +145,8 @@ void Settings::loadFromNvs()
     { \
         char key[16]; \
         makeNvsKey(group, name, key); \
-        prefs.begin(group, true); \
-        _doc[group][name] = prefs.getString(key, def); \
+        prefs.begin(group, false); \
+        _doc[group][name] = prefs.isKey(key) ? prefs.getString(key, def) : String(def); \
         prefs.end(); \
     }
 #define SETTINGS_LOAD(type, group, name, api, def, minv, maxv) LOAD_##type(group, name, api, def, minv, maxv)

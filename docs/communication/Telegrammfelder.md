@@ -1,0 +1,64 @@
+# WH-A: Feldstand und implementierte Funktionen
+
+Stand 11.12.2026. Bytepositionen ab 0 gezählt. Grundlage: Programmaufnahmen, Blau-Schalttest und start p3.sal.
+
+## Antworttelegramm EA ... EB (20 Bytes)
+
+| Byte | Bedeutung / Stand |
+|---|---|
+| 0 | EA, Antwortbeginn |
+| 1 | C0 Status; B0 Einstellungen; A1 Start; A0 Stopp; B3 Funktion weiterhin offen |
+| 2 | Beobachtet 00; Bedeutung offen |
+| 3 | Kombiniertes Status-/Fehlerfeld: F0 Ruhe, F2 Startphase, 01..09 Fehlercodes gemäß Handbuch. Weitere Betriebs-/Nachlaufzustände offen |
+| 4 | Programm: 00 P1, 01 P2, 02 P3 |
+| 5–6 | Versorgungsspannung: Byte 6 + Byte 5 / 100 V; durch fünf Netzteilplateaus einschließlich Rückkehr geprüft, siehe Auswertung_Spannung.md |
+| 7 | Veränderlicher Wert, Bedeutung/Skalierung offen; möglicher Messwert |
+| 8 | P1-Zeiteinstellung, Minuten nach Handbuch/Bedienkontext; kein bestätigter Restzeitzähler |
+| 9 | Gemeinsames Maximum P2/P3, °C |
+| 10 | Gemeinsames Minimum P2/P3, °C |
+| 11 | Beobachtet 00; Bedeutung offen |
+| 12 | Veränderlicher Wert, bisher gleich Byte 7; Bedeutung/Skalierung offen |
+| 13 | Bisher 00; mögliches High-Byte des Abgassensorwerts, noch offen |
+| 14 | Dem gezielt erwärmten Abgassensor zugeordnet: 7 → 25 → 7; absolute Einheit/Skalierung noch offen. NICHT mit Fehlerbyte 3 verwechseln |
+| 15 | Bedeutung offen, bisher 05 |
+| 16 | Gespeichertes P1-Maximum, °C |
+| 17 | Beobachtet 00; Bedeutung offen |
+| 18 | XOR über Bytes 1..17 |
+| 19 | EB, Antwortende |
+
+Die aktuelle Wassertemperatur, Restlaufzeit und weitere Betriebsphasen sind noch nicht verlässlich zugeordnet. Die Versorgungsspannung ist inzwischen experimentell zugeordnet. Konstanten werden nicht als nachgewiesene Reservebytes behandelt.
+
+## B0-Einstellbefehl FA ... FB
+
+Byte 3 wählt das Programm. Byte 4 ist für P1 die Zeit, für P2/P3 das Maximum. Byte 5 ist für P1 das Maximum, für P2/P3 das Minimum. Byte 6 ist ungeklärt (in Aufnahmen 00 oder 05); übrige beobachtete Nutzbytes sind null. Für künftige Schreibfunktionen muss die Nebenwirkung unbekannter Felder berücksichtigt werden. Ein empfangenes Antworttelegramm ist nicht ohne Weiteres ein sendbarer Befehlsrahmen.
+
+## Fähigkeiten der Firmware
+
+- Selbständige C0-Abfrage ist bereits implementiert, ohne vorher eine Antwortvorlage lernen zu müssen. AUTO fragt nur ohne kürzlich beobachtetes Originaldisplay; PASSIVE sendet nie; POLL setzt einen alleinigen ESP-Controller voraus.
+- Status und bekannte Programmeinstellungen werden nach jeder gültigen Antwort aktualisiert; bei Verbindungsverlust werden öffentliche Heizungswerte nach 5 Sekunden ungültig.
+- A1 Start und A0 Stopp sind implementiert und an den vorhandenen Webknopf angeschlossen, einschließlich Startbestätigung und Rückmeldung. Es gibt keine automatische Wiederholung von Start/Stopp.
+- B0-Schreibfunktionen für Programm, P1-Zeit/Maximum und gemeinsame P2/P3-Grenzen sind noch nicht implementiert. Die bekannte Feldbelegung ermöglicht diese als nächsten Schritt; das darf nicht als bereits vorhandene Funktion dargestellt werden.
+- Es wird bei Neustart oder nach erster empfangener Antwort nichts automatisch gestartet und keine Einstellungen automatisch zurückgeschrieben.
+
+## Alternative Wortgrenze Byte 14/15
+
+Auch Byte 14/15 könnten ein gemeinsames Wort bilden. Im zweiten Wärmetest lief das Paar von 07 05 bis 23 05 und zurück (Hex):
+
+- Big Endian: 1797 bis 8965; mit einer hypothetischen Skalierung /100 entspräche das 17,97 bis 89,65 °C.
+- Little Endian: 1287 bis 1315; Skalierung unbekannt, auch ein ADC-Rohwert ist denkbar.
+
+Die erste Zahlenfolge ist mit ungefähr 20 °C Raumtemperatur vereinbar, aber kein Beleg: Die Sensortemperatur wurde nicht unabhängig gemessen, und Byte 15 blieb in allen 198 Frames 05. Bei der Big-Endian-/100-Hypothese betragen Schritte von Byte 14 jeweils 2,56 °C. Keine dieser Interpretationen wird bisher als Celsius-Messwert in der Firmware verwendet. Byte 13/14 ist ebenfalls weiterhin nur eine Hypothese. Die Zuordnung von Byte 14 zum erwärmten Sensor bleibt davon unabhängig belegt.
+
+## Live-Anzeige Sensortest
+
+Versorgungsspannung: Byte 6 + Byte 5 / 100 Volt. Experimentelle Abgastemperatur: ((Byte 14 << 8) | Byte 15) / 100 Grad Celsius, nullbasierte Bytepositionen. Die Abgasskalierung ist noch nicht bestaetigt. Beide Werte werden bei fehlendem oder mindestens fuenf Sekunden altem Telegramm nicht angezeigt. Die unbekannte aktuelle Wassertemperatur bleibt davon getrennt.
+
+## Byte 7 und 12: Fahrenheit-Hypothese im Dashboard
+
+Beide Bytes werden getrennt als experimentelle Beobachtungswerte mit (raw - 32) * 5 / 9 angezeigt, zusammen mit dem dezimalen Rohwert. 73 bis 75 entspricht 22,78 bis 23,89 Grad Celsius. Sensoridentitaet, Einheit und die Frage, ob derselbe Messwert dupliziert wird, sind offen. Keine Verwendung zur Regelung oder als bestaetigte aktuelle Wassertemperatur.
+
+Abgas: Byte 14 allein als Fahrenheit ergibt bei 7 bis 35 nur -13,89 bis 1,67 Grad Celsius. Byte 14/15 als Big-Endian-Fahrenheit ergibt 980,56 bis 4962,78 Grad Celsius, Little Endian 697,22 bis 712,78 Grad Celsius. Keine dieser direkten Fahrenheit-Deutungen passt zu kalt und erwaermt. Eine weitere Skalierung waere eine neue unbestaetigte Hypothese.
+
+## Aktuelle Abgasanzeige: empirische Kennlinie
+
+Die fruehere experimentelle Byte-14/15-/100-Anzeige wurde ersetzt. exhaust_temperature_c wird jetzt aus Byte 14 nach Kennlinie_Abgas.md berechnet: linear zwischen den Loetkolben-Referenzpunkten, ausserhalb mit den Randsteigungen extrapoliert. Rohwert 7 ergibt 25 C, 19 ergibt 300 C, 35 ergibt 700 C. Anzeige ohne Nachkommastellen, weiterhin experimentell. Byte 14 steht zusaetzlich als exhaust_raw in der API.

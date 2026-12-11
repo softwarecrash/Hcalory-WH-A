@@ -1,24 +1,18 @@
-﻿<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MQTT Settings · Hcalory WH-A</title>
-  <link rel="stylesheet" href="controls.css">
-</head>
-<body class="settings">
-  <main>
-    <h1>MQTT Settings</h1>
-    <section class="settings-fields" aria-label="MQTT Settings">
-      <p>Local preview. Changes are not saved.</p>
-      <label>Broker host<input type="text" autocomplete="off"></label>
-      <label>Broker port<input type="number" min="1" max="65535" value="1883"></label>
-      <label>Username<input type="text" autocomplete="off"></label>
-      <label>Password<input type="password" autocomplete="off"></label>
-      <label>Topic prefix<input type="text" value="hcalory-wh-a"></label>
-      <label class="checkbox"><input type="checkbox"> Home Assistant discovery</label>
-    </section>
-    <a class="button" href="settings.html">Back to settings</a>
-  </main>
-</body>
-</html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MQTT Settings · Hcalory WH-A</title><link rel="stylesheet" href="controls.css">
+<script src="backgroundCanvas.js" defer></script><script src="mqtt.js" defer></script></head>
+<body class="settings"><canvas id="particleCanvas" aria-hidden="true"></canvas><main>
+<h1>MQTT Settings</h1><p id="mqtt-status" role="status">Loading MQTT settings...</p>
+<form id="mqtt-form" class="settings-fields">
+<label>Broker host (empty disables MQTT)<input id="mqtt-host" name="host" type="text" maxlength="253" autocomplete="off" disabled></label>
+<label>Broker port (TCP)<input id="mqtt-port" name="port" type="number" min="1" max="65535" required disabled></label>
+<label>Username<input id="mqtt-user" name="username" type="text" maxlength="128" autocomplete="off" disabled></label>
+<label>Password (leave blank to keep)<input id="mqtt-password" name="password" type="password" maxlength="256" autocomplete="new-password" disabled></label>
+<label class="checkbox"><input id="mqtt-password-clear" type="checkbox" disabled> Clear saved password</label>
+<label>Topic prefix<input id="mqtt-topic" name="topic" type="text" maxlength="64" required disabled></label>
+<label>Status heartbeat (seconds)<input id="mqtt-refresh" name="refresh" type="number" min="1" max="3600" required disabled></label>
+<label class="checkbox"><input id="mqtt-ha" type="checkbox" disabled> Home Assistant discovery</label>
+<p>Status changes are published within approximately one second. Discovery adds sensors, program selection, P1 time/maximum, shared P2/P3 limits and start/stop buttons.</p>
+<button id="mqtt-save" type="submit" disabled>Save and restart</button>
+</form><a class="button" href="settings.html">Back to settings</a></main></body></html>

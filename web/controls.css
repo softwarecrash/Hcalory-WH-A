@@ -1,16 +1,10 @@
-﻿form { display: grid; gap: .5rem; margin-top: .75rem; }
+@import url("style.css");
+form { display: grid; gap: .5rem; margin-top: .75rem; }
 [hidden] { display: none; }
-button, .button, select, input[type="number"] {
-  min-height: 44px;
-  border: 1px solid #547185;
-  border-radius: .5rem;
-  background: #10202d;
-  color: #eef5fa;
-  font: inherit;
-  padding: .5rem .75rem;
+select, input[type="number"] {
+  min-height: 44px; border: 1px solid var(--border-strong); border-radius: .5rem;
+  background: var(--field-bg); color: var(--ea-text); font: inherit; padding: .5rem .75rem;
 }
-button, .button { cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
 .button { display: block; text-align: center; text-decoration: none; }
 .stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: .5rem; }
 
@@ -19,29 +13,48 @@ dialog {
   border: 1px solid #547185;
   border-radius: .875rem;
   padding: 1rem;
-  background: #132431;
-  color: #eef5fa;
+  background: var(--panel-bg);
+  color: var(--ea-text);
 }
 dialog::backdrop { background: rgb(0 0 0 / 65%); }
 select:disabled { opacity: .5; }
 
-.settings { margin: 0; padding: 1rem; background: #0a1620; color: #eef5fa; font: 1rem/1.45 system-ui, sans-serif; }
-.settings main { max-width: 520px; margin-inline: auto; }
+.settings { margin: 0; padding: 1rem; background: var(--ea-bg); color: var(--ea-text); font: 1rem/1.45 system-ui, sans-serif; }
+.settings main { width: 100%; max-width: 520px; margin-inline: auto; }
 .settings h1 { margin: .25rem 0 1rem; text-align: center; font-size: 1.5rem; }
 .settings nav, .settings-fields { display: grid; gap: .75rem; }
 .settings .button { box-sizing: border-box; }
-.settings .menu-link { background: #1c3446; }
-.settings-fields { padding: 1rem; margin-bottom: 1rem; border: 1px solid #304658; border-radius: .875rem; background: #132431; }
-.settings-fields p { margin: 0; color: #bad1e2; }
+
+.settings-fields { padding: 1rem; margin-bottom: 1rem; border: 1px solid #304658; border-radius: .875rem; background: var(--panel-bg); }
+.settings-fields p { margin: 0; color: var(--ea-text-2); }
 .settings-fields label { display: grid; gap: .25rem; }
 .settings-fields .checkbox { display: flex; align-items: center; min-height: 44px; }
-.settings-fields input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 44px; padding: .5rem; border: 1px solid #547185; border-radius: .5rem; background: #10202d; color: inherit; font: inherit; }
+.settings-fields input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 44px; padding: .5rem; border: 1px solid #547185; border-radius: .5rem; background: var(--field-bg); color: inherit; font: inherit; }
 
 .editable-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; }
-.editable-value button { display: inline-grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: transparent; }
+.editable-value button { width: 28px; flex: 0 0 28px; color: var(--ea-secondary); box-shadow: none; display: inline-grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: transparent; }
 #temperature-error { color: #ffb3a5; margin: 0; }
 @media (max-width: 360px) {
   .editable-value { justify-content: flex-start; }
 }
 
 #power-button { display: block; width: 100%; margin-top: .75rem; }
+
+.log-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.serial-log { margin: 0; height: 55vh; min-height: 220px; overflow: auto; overflow-anchor: none;
+  white-space: pre; overflow-wrap: normal; word-break: normal; padding: .75rem; border: 1px solid var(--border-strong);
+  border-radius: .5rem; background: var(--field-bg); color: var(--ea-text); font: .8rem/1.5 monospace; }
+#scroll-lock[aria-pressed="true"] { outline: 2px solid var(--ea-secondary); outline-offset: 2px; }
+
+.log-actions button { flex: 1 1 170px; width: auto; }
+
+/* Web Serial is a resizable workspace; other settings pages keep their width. */
+.settings.webserial-page main { width: max-content; max-width: none; }
+.webserial-page .log-panel {
+  display: flex; flex-direction: column; gap: .75rem;
+  width: min(1100px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem);
+  min-width: min(300px, calc(100vw - 2rem)); height: 75vh; min-height: 400px;
+  resize: both; overflow: auto;
+}
+.webserial-page .log-panel > :not(.serial-log) { flex-shrink: 0; }
+.webserial-page .serial-log { flex: 1 1 0; width: 100%; height: auto; min-height: 160px; }

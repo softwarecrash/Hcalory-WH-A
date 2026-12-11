@@ -1,5 +1,8 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <AsyncJson.h>
+#include "core/LogSerial.h"
+#include <errno.h>
 #include <Update.h>
 #include "core/FirmwareWriter.h"
 #include "core/GitHubOtaUpdater.h"
@@ -10,13 +13,19 @@
 
 #include "core/SettingsPrefs.h"
 #include "core/WiFiManager.h"
+#include "heater/WhAHeater.h"
+#include "heater/HeaterPins.h"
+#include "heater/HeaterCommands.h"
+#include "core/HeaterMqtt.h"
 
 Settings _settings;
 
 namespace
 {
 AsyncWebServer _server(80);
-GitHubOtaUpdater _otaUpdater("softwarecrash", "Hcalory-WH-A", FIRMWARE_VERSION, "wemos_d1_mini32");
+WhAHeater _heater;
+HeaterMqtt _mqtt;
+GitHubOtaUpdater _otaUpdater("softwarecrash", "Hcalory-WH-A", FIRMWARE_VERSION, FIRMWARE_TARGET);
 std::atomic<uint32_t> g_restartAt{0};
 WiFiManager _wifiManager(_server);
 std::atomic<bool> g_pendingNetworkReconfigure{false};
@@ -182,9 +191,17 @@ bool validSensorChoice(JsonArrayConst detected, const String &choice, const char
 void setup()
 {
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+    // HWCDC otherwise waits up to 20 x 100 ms when its host stops reading.
+    Serial.setTxTimeoutMs(0);
+#endif
     _settings.begin();
+    _heater.begin(_settings.get.heaterRxPin(), _settings.get.heaterTxPin(),
+                  _settings.get.heaterNslpPin(), _settings.get.heaterBusMode(),
+                  _settings.get.pollIntervalMs());
 
     _wifiManager.begin();
+    _mqtt.begin(_settings, _heater);
     _otaUpdater.begin([] { return _wifiManager.getConnectionState() && !_wifiManager.isInApMode(); });
 
     _server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
@@ -232,16 +249,91 @@ void setup()
     serveAsset("/backgroundCanvas.js", backgroundCanvas_js_gz_mime, backgroundCanvas_js_gz, backgroundCanvas_js_gz_len);
     serveAsset("/controls.css", controls_css_gz_mime, controls_css_gz, controls_css_gz_len);
     serveAsset("/dashboard.js", dashboard_js_gz_mime, dashboard_js_gz, dashboard_js_gz_len);
-    serveAsset("/debug.html", debug_html_gz_mime, debug_html_gz, debug_html_gz_len);
     serveAsset("/device.html", device_html_gz_mime, device_html_gz, device_html_gz_len);
     serveAsset("/firmware.html", firmware_html_gz_mime, firmware_html_gz, firmware_html_gz_len);
-    serveAsset("/heater.html", heater_html_gz_mime, heater_html_gz, heater_html_gz_len);
     serveAsset("/index.html", index_html_gz_mime, index_html_gz, index_html_gz_len);
     serveAsset("/mqtt.html", mqtt_html_gz_mime, mqtt_html_gz, mqtt_html_gz_len);
+    serveAsset("/mqtt.js", mqtt_js_gz_mime, mqtt_js_gz, mqtt_js_gz_len);
     serveAsset("/settings.html", settings_html_gz_mime, settings_html_gz, settings_html_gz_len);
     serveAsset("/style.css", style_css_gz_mime, style_css_gz, style_css_gz_len);
     serveAsset("/webserial.html", webserial_html_gz_mime, webserial_html_gz, webserial_html_gz_len);
+    serveAsset("/webserial.js", webserial_js_gz_mime, webserial_js_gz, webserial_js_gz_len);
     serveAsset("/wifi.html", wifi_html_gz_mime, wifi_html_gz, wifi_html_gz_len);
+    auto *commands = new AsyncCallbackJsonWebHandler("/api/commands",
+        [](AsyncWebServerRequest *request, JsonVariant &body) {
+            JsonDocument result;
+            const int code = executeHeaterCommand(_heater, body, result);
+            String json; serializeJson(result, json);
+            auto *response = request->beginResponse(code, "application/json", json);
+            response->addHeader("Cache-Control", "no-store"); request->send(response);
+        });
+    commands->setMethod(HTTP_POST);
+    commands->setMaxContentLength(512);
+    _server.addHandler(commands);
+    _server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest *request) {
+        uint64_t cursor = 0;
+        if (request->hasParam("since")) {
+            const String value = request->getParam("since")->value();
+            if (value.isEmpty() || value.length() > 20)
+                return request->send(400, "text/plain", "Invalid log cursor.");
+            for (size_t i = 0; i < value.length(); ++i)
+                if (value[i] < '0' || value[i] > '9')
+                    return request->send(400, "text/plain", "Invalid log cursor.");
+            errno = 0;
+            cursor = strtoull(value.c_str(), nullptr, 10);
+            if (errno == ERANGE) return request->send(400, "text/plain", "Invalid log cursor.");
+        }
+        const LogChunk chunk = LogSerial.read(cursor);
+        JsonDocument doc;
+        doc["text"] = String(chunk.text, chunk.length);
+        doc["next"] = chunk.next;
+        doc["dropped"] = chunk.dropped;
+        sendJson(request, doc);
+    });
+    _server.on("/api/heater/config", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument doc;
+        doc["rx"] = _settings.get.heaterRxPin();
+        doc["tx"] = _settings.get.heaterTxPin();
+        doc["nslp"] = _settings.get.heaterNslpPin();
+        doc["mode"] = _settings.get.heaterBusMode();
+        doc["interval"] = _settings.get.pollIntervalMs();
+        JsonArray allowed = doc["allowedPins"].to<JsonArray>();
+        for (int pin = 0; pin <= 39; ++pin)
+            if (WhA::usablePin(pin)) allowed.add(pin);
+        JsonObject defaults = doc["defaults"].to<JsonObject>();
+        defaults["rx"] = PIN_HEATER_RX_DEFAULT;
+        defaults["tx"] = PIN_HEATER_TX_DEFAULT;
+        defaults["nslp"] = PIN_HEATER_NSLP_DEFAULT;
+        sendJson(request, doc);
+    });
+    _server.on("/api/heater/config", HTTP_POST, [](AsyncWebServerRequest *request) {
+        for (const char *name : {"rx", "tx", "nslp", "mode", "interval"})
+            if (!request->hasParam(name, true))
+                return request->send(400, "text/plain", "Pins, mode and interval are required.");
+        auto parsePin = [request](const char *name, int &pin) {
+            const String value = request->getParam(name, true)->value();
+            pin = value.toInt();
+            return value == String(pin);
+        };
+        int rx, tx, nslp;
+        if (!parsePin("rx", rx) || !parsePin("tx", tx) || !parsePin("nslp", nslp) ||
+            !WhA::validPins(rx, tx, nslp))
+            return request->send(400, "text/plain", "Choose different available GPIOs for RX, TX and NSLP.");
+        const String mode = request->getParam("mode", true)->value();
+        const String value = request->getParam("interval", true)->value();
+        const int interval = value.toInt();
+        if ((mode != "AUTO" && mode != "PASSIVE" && mode != "POLL") ||
+            value != String(interval) || interval < 1000 || interval > 5000)
+            return request->send(400, "text/plain", "Invalid mode or interval (1000-5000 ms).");
+        _settings.set.heaterBusMode(mode);
+        _settings.set.pollIntervalMs(interval);
+        _settings.set.heaterRxPin(rx);
+        _settings.set.heaterTxPin(tx);
+        _settings.set.heaterNslpPin(nslp);
+        if (!_settings.save()) return request->send(500, "text/plain", "Could not save settings.");
+        g_restartAt = millis() + 1500;
+        request->send(200, "text/plain", "Heater connection saved. Restarting.");
+    });
     _server.on("/api/settings/sensors", HTTP_GET, [](AsyncWebServerRequest *request) {
         JsonDocument result = scanTemperatureSensors();
         result["flow"] = _settings.get.flowSensorRom();
@@ -267,6 +359,42 @@ void setup()
         if (!_settings.save())
             return request->send(500, "text/plain", "Could not save sensor assignments.");
         request->send(200, "text/plain", "Sensor assignments saved.");
+    });
+
+    _server.on("/api/mqtt/config", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument doc;
+        doc["host"] = _settings.get.mqttHost(); doc["port"] = _settings.get.mqttPort();
+        doc["username"] = _settings.get.mqttUser(); doc["password_set"] = *_settings.get.mqttPassword() != 0;
+        doc["topic"] = _settings.get.mqttTopic(); doc["discovery"] = _settings.get.mqttHAEnabled();
+        doc["refresh"] = _settings.get.mqttRefresh(); doc["connected"] = _mqtt.connected();
+        doc["configured"] = _mqtt.configured(); doc["transport"] = "TCP";
+        sendJson(request, doc);
+    });
+    _server.on("/api/mqtt/config", HTTP_POST, [](AsyncWebServerRequest *request) {
+        for (const char *key : {"host", "port", "username", "topic", "discovery", "refresh"})
+            if (!request->hasParam(key, true)) return request->send(400,"text/plain","Missing MQTT setting.");
+        String host=request->getParam("host",true)->value(); host.trim();
+        String topic=request->getParam("topic",true)->value(); topic.trim();
+        const String portText=request->getParam("port",true)->value(), refreshText=request->getParam("refresh",true)->value();
+        const int port=portText.toInt(), refresh=refreshText.toInt();
+        const String username=request->getParam("username",true)->value();
+        const String ha=request->getParam("discovery",true)->value();
+        bool topicValid=topic.length()>0 && topic.length()<=64 && !topic.startsWith("/") && !topic.endsWith("/");
+        for (size_t i=0;i<topic.length();++i) if(static_cast<uint8_t>(topic[i])<33 || topic[i]=='+' || topic[i]=='#') topicValid=false;
+        bool hostValid=host.length()<=253;
+        for (size_t i=0;i<host.length();++i) if(static_cast<uint8_t>(host[i])<33 || host[i]=='/')hostValid=false;
+        if(!topicValid || !hostValid || port<1 || port>65535 || portText!=String(port) ||
+            refresh<1 || refresh>3600 || refreshText!=String(refresh) || username.length()>128 ||
+            (ha!="0" && ha!="1") ||
+            (request->hasParam("password",true) && request->getParam("password",true)->value().length()>256))
+            return request->send(400,"text/plain","Invalid MQTT settings. Prefix: 1-64 characters, no wildcards; heartbeat: 1-3600 s.");
+        _settings.set.mqttHost(host); _settings.set.mqttPort(port); _settings.set.mqttUser(username);
+        _settings.set.mqttTopic(topic); _settings.set.mqttHAEnabled(ha=="1"); _settings.set.mqttRefresh(refresh);
+        _settings.set.mqttSSL(false); _settings.set.mqttJson(true);
+        updatePassword(request,"password",&SettingsSetter::mqttPassword);
+        if(!_settings.save())return request->send(500,"text/plain","Could not save MQTT settings.");
+        g_restartAt=millis()+2000;
+        request->send(200,"text/plain","MQTT settings saved. Device restarting.");
     });
 
     _server.on("/api/settings/backup", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -299,7 +427,7 @@ void setup()
         JsonDocument status;
         status["apMode"] = _wifiManager.isInApMode();
         status["ip"] = _wifiManager.ipAddress();
-        status["heater_connected"] = false;
+        _heater.writeStatus(status);
         String json;
         serializeJson(status, json);
         request->send(200, "application/json", json);
@@ -607,6 +735,23 @@ void loop()
     if (_otaUpdater.consumeRestartRequest(now) ||
         (restartAt != 0 && static_cast<int32_t>(now - restartAt) >= 0))
         ESP.restart();
+    _heater.loop();
+    static uint32_t lastDiagnostics = 0;
+    if (now - lastDiagnostics >= 5000) {
+        lastDiagnostics = now;
+        JsonDocument diagnostics;
+        _heater.writeStatus(diagnostics);
+        JsonObject link = diagnostics["heater_link"];
+        LogSerial.printf("[Health] uptime=%lus heap=%u AP=%d clients=%u WH-A=%s queries=%lu replies=%lu bad=%lu timeouts=%lu RX=%d\n",
+            static_cast<unsigned long>(now / 1000), ESP.getFreeHeap(),
+            _wifiManager.isInApMode(), WiFi.softAPgetStationNum(),
+            diagnostics["heater_connected"].as<bool>() ? "connected" : "no valid reply",
+            link["sent_queries"].as<unsigned long>(), link["received_frames"].as<unsigned long>(),
+            link["rejected_frames"].as<unsigned long>(), link["timeouts"].as<unsigned long>(),
+            _settings.get.heaterRxPin() >= 0 && _settings.get.heaterRxPin() <= 39
+                ? digitalRead(_settings.get.heaterRxPin()) : -1);
+    }
     _wifiManager.loop();
+    _mqtt.loop(_wifiManager.getConnectionState() && !_wifiManager.isInApMode());
     delay(1);
 }

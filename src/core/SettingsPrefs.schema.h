@@ -29,13 +29,13 @@
   X(BOOL,   "mqtt", "jsonMode", mqttJson, false, 0, 1) \
   X(BOOL,   "mqtt", "HAEnabled", mqttHAEnabled, false, 0, 1) \
   X(STRING, "mqtt", "triggerTopic", mqttTriggerPath, "", 0, 0) \
-  X(INT32,  "device", "uartRx", inverterRxPin, PIN_INVERTER_RX_DEFAULT, -1, 48) \
-  X(INT32,  "device", "uartTx", inverterTxPin, PIN_INVERTER_TX_DEFAULT, -1, 48) \
-  X(INT32,  "device", "uartDir", inverterDirPin, PIN_INVERTER_DE_DEFAULT, -1, 48) \
-  X(STRING, "device", "protocol", inverterProtocol, "AUTO", 0, 0) \
+  X(INT32,  "device", "uartRx", heaterRxPin, PIN_HEATER_RX_DEFAULT, -1, 48) \
+  X(INT32,  "device", "uartTx", heaterTxPin, PIN_HEATER_TX_DEFAULT, -1, 48) \
+  X(INT32,  "device", "uartDir", heaterNslpPin, PIN_HEATER_NSLP_DEFAULT, -1, 48) \
+  X(STRING, "device", "protocol", heaterBusMode, "AUTO", 0, 0) \
   X(STRING, "device", "flowRom", flowSensorRom, "", 0, 0) \
   X(STRING, "device", "returnRom", returnSensorRom, "", 0, 0) \
   X(INT32,  "device", "ds18b20Pin", ds18b20Pin, PIN_DS18B20, -1, 48) \
   X(INT32,  "device", "statusLedPin", statusLedPin, PIN_LED_STATUS, -1, 48) \
   X(UINT16, "device", "statusLedBrightness", statusLedBrightness, 128, 0, 255) \
-  X(UINT32, "device", "pollIntervalMs", pollIntervalMs, 100, 25, 5000)
+  X(UINT32, "device", "pollIntervalMs", pollIntervalMs, 1000, 1000, 5000)

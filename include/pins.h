@@ -1,6 +1,5 @@
 #pragma once
-#define PIN_INVERTER_RX_DEFAULT -1
-#define PIN_INVERTER_TX_DEFAULT -1
-#define PIN_INVERTER_DE_DEFAULT -1
-#define PIN_DS18B20 21
-#define PIN_LED_STATUS 2
+// Board defaults are supplied by build_flags in platformio.ini.
+#if !defined(PIN_HEATER_RX_DEFAULT) || !defined(PIN_HEATER_TX_DEFAULT) || !defined(PIN_HEATER_NSLP_DEFAULT) || !defined(PIN_DS18B20) || !defined(PIN_LED_STATUS)
+#error "Define board pin defaults in platformio.ini"
+#endif

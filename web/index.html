@@ -12,23 +12,23 @@
       margin: 0;
       padding: 1rem;
       font: 1rem/1.45 system-ui, sans-serif;
-      background: #0a1620;
-      color: #eef5fa;
+      background: var(--ea-bg);
+      color: var(--ea-text);
     }
 
     main { width: 100%; max-width: 520px; margin-inline: auto; }
     h1 { margin: .25rem 0 1rem; text-align: center; font-size: 1.5rem; }
-    h2 { margin: 0; color: #b7c9d8; font-size: 1rem; }
+    h2 { margin: 0; color: var(--ea-text-2); font-size: 1rem; }
 
     .panel, #connection {
       margin: 0 0 .875rem;
       padding: .875rem;
       border: 1px solid #304658;
       border-radius: .875rem;
-      background: #132431;
+      background: var(--panel-bg);
     }
 
-    #connection { text-align: center; color: #bad1e2; font-size: .9rem; }
+    #connection { text-align: center; color: var(--ea-text-2); font-size: .9rem; }
     dl { margin: .5rem 0 0; }
     dl > div {
       display: grid;
@@ -41,7 +41,7 @@
 
     [hidden] { display: none; }
     dt, dd { overflow-wrap: anywhere; }
-    dt { color: #bad1e2; }
+    dt { color: var(--ea-text-2); }
     dd { margin: 0; text-align: right; font-weight: 600; }
     #current { color: #ffd070; }
 
@@ -52,27 +52,36 @@
     }
   </style>
   <script src="dashboard.js" defer></script>
+  <script src="backgroundCanvas.js" defer></script>
 </head>
 <body>
+  <canvas id="particleCanvas" aria-hidden="true"></canvas>
   <main>
     <h1>Hcalory WH-A</h1>
     <p id="connection" role="status">Waiting for heater data</p>
     <section class="panel" aria-labelledby="heater-heading">
       <h2 id="heater-heading">Heater overview</h2>
       <dl>
+        <div><dt>Supply voltage</dt><dd id="voltage">Unavailable</dd></div>
         <div><dt>Current temperature</dt><dd id="current">Unavailable</dd></div>
         <div><dt>Heater state</dt><dd id="heater-state">Unavailable</dd></div>
         <div><dt>Operating mode</dt><dd class="editable-value"><span id="mode">Unavailable</span> <button type="button" id="mode-edit" aria-label="Edit operating mode" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
         <div id="runtime-card" hidden><dt>Heating time</dt><dd class="editable-value"><span id="runtime">Unavailable</span> <button type="button" id="runtime-edit" aria-label="Edit heating time" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="p1-max-card" hidden><dt>P1 maximum temperature</dt><dd class="editable-value"><span id="p1-max">Unavailable</span> <button type="button" data-edit="p1max" aria-label="Edit P1 maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
         <div id="remaining-card" hidden><dt>Remaining time</dt><dd id="remaining"></dd></div>
-        <div id="min-card" hidden><dt>P3 minimum temperature</dt><dd class="editable-value"><span id="min">Unavailable</span> <button type="button" data-edit="min" aria-label="Edit minimum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
-        <div id="max-card" hidden><dt>P3 maximum temperature</dt><dd class="editable-value"><span id="max">Unavailable</span> <button type="button" data-edit="max" aria-label="Edit maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="min-card" hidden><dt>P2/P3 minimum temperature</dt><dd class="editable-value"><span id="min">Unavailable</span> <button type="button" data-edit="min" aria-label="Edit minimum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
+        <div id="max-card" hidden><dt>P2/P3 maximum temperature</dt><dd class="editable-value"><span id="max">Unavailable</span> <button type="button" data-edit="max" aria-label="Edit maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
       </dl>
       <button type="button" id="power-button" disabled>Start heater</button>
+      <p id="settings-status" role="status" aria-live="polite"></p>
+      <p id="power-status" role="status" aria-live="polite"></p>
     </section>
     <section class="panel" aria-labelledby="sensor-heading">
       <h2 id="sensor-heading">Temperature sensors</h2>
       <dl>
+        <div><dt>Exhaust temperature (experimental)</dt><dd id="exhaust" title="Estimated from byte 14 using the soldering-iron reference curve, with linear extrapolation. Not calibrated.">Unavailable</dd></div>
+        <div><dt>Byte 7: Fahrenheit to Celsius (experimental)</dt><dd id="sensor-byte7">Unavailable</dd></div>
+        <div><dt>Byte 12: Fahrenheit to Celsius (experimental)</dt><dd id="sensor-byte12">Unavailable</dd></div>
         <div><dt>Flow temperature</dt><dd id="flow">Unavailable</dd></div>
         <div><dt>Return temperature</dt><dd id="return">Unavailable</dd></div>
       </dl>
@@ -119,7 +128,7 @@
         <label for="temperature-input">Temperature (°C)</label>
         <div class="stepper">
           <button type="button" data-step="-1" aria-label="Decrease temperature">−</button>
-          <input id="temperature-input" type="number" step="1" required autofocus>
+          <input id="temperature-input" type="number" min="0" max="100" step="1" required autofocus>
           <button type="button" data-step="1" aria-label="Increase temperature">+</button>
         </div>
         <p id="temperature-error" role="status" hidden></p>

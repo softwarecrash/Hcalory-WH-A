@@ -28,7 +28,7 @@ private:
     bool _ethActive;
 
     bool connectToWifi();
-    void startApMode();
+    bool startApMode();
     bool initEthernet();
     bool applySavedNetworkConfig();
     const char *networkHostName() const;

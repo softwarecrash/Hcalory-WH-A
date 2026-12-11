@@ -5,6 +5,7 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <ctype.h>
 
 #if HAS_LAN
@@ -209,8 +210,7 @@ void WiFiManager::loop()
     if (!_isApMode)
     {
         LogSerial.println(F("[Network] Lost STA connection, switching to AP"));
-        startApMode();
-        _isApMode = true;
+        _isApMode = startApMode();
     }
     else if (connectToWifi())
     {
@@ -416,6 +416,7 @@ bool WiFiManager::connectToWifi()
     WiFi.mode(_isApMode ? WIFI_AP_STA : WIFI_STA);
     WiFi.setHostname(networkHostName());
     WiFi.setSleep(false);
+    WiFi.setAutoReconnect(true);
     WiFi.disconnect();
 
     struct Candidate
@@ -499,8 +500,7 @@ bool WiFiManager::applySavedNetworkConfig()
 
     if (!haveEthernet && !connectToWifi())
     {
-        startApMode();
-        _isApMode = true;
+        _isApMode = startApMode();
         return false;
     }
 
@@ -508,20 +508,42 @@ bool WiFiManager::applySavedNetworkConfig()
     return true;
 }
 
-void WiFiManager::startApMode()
+bool WiFiManager::startApMode()
 {
-    WiFi.disconnect(true, true);
-    WiFi.mode(WIFI_AP_STA);
     WiFi.persistent(false);
-    WiFi.softAPConfig(apIp, apIp, IPAddress(255, 255, 255, 0));
-    const char *password = _settings.get.apPassword();
-    if (!WiFi.softAP((String(SOURCE_NAME) + "-AP").c_str(), *password ? password : nullptr))
-    {
+    // Initialize Wi-Fi before calling station disconnect on a clean first boot.
+    if (!WiFi.mode(WIFI_AP_STA)) {
+        LogSerial.println(F("[Network] WiFi AP/STA mode failed"));
+        return false;
+    }
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false, false);
+    if (!WiFi.softAPConfig(apIp, apIp, IPAddress(255, 255, 255, 0))) {
+        LogSerial.println(F("[Network] AP IP configuration failed"));
+        return false;
+    }
+    const String ssid = String(SOURCE_NAME) + "-AP";
+    const String password = _settings.get.apPassword();
+    // Explicit channel 1, visible SSID, four clients. Empty password means OPEN.
+    if (!WiFi.softAP(ssid.c_str(), password.isEmpty() ? nullptr : password.c_str(), 1, 0, 4)) {
         LogSerial.println(F("[Network] AP start failed"));
-        return;
+        return false;
+    }
+    wifi_config_t config = {};
+    const esp_err_t readResult = esp_wifi_get_config(WIFI_IF_AP, &config);
+    if (readResult == ESP_OK) {
+        LogSerial.printf("[Network] AP radio: SSID=%.*s hidden=%u auth=%u channel=%u\n",
+            static_cast<int>(config.ap.ssid_len), reinterpret_cast<const char *>(config.ap.ssid),
+            config.ap.ssid_hidden, config.ap.authmode, config.ap.channel);
+    } else {
+        LogSerial.printf("[Network] AP radio configuration read failed: %d\n", readResult);
     }
     dnsServer.start(53, "*", apIp);
-    LogSerial.printf("[Network] AP started on %s\n", WiFi.softAPIP().toString().c_str());
+    LogSerial.printf("[Network] AP SSID=%s security=%s channel=1 IP=%s MAC=%s\n",
+        ssid.c_str(), password.isEmpty() ? "OPEN" : "WPA2",
+        WiFi.softAPIP().toString().c_str(), WiFi.softAPmacAddress().c_str());
+    return true;
 }
 
 const char *WiFiManager::networkHostName() const

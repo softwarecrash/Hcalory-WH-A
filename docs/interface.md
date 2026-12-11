@@ -23,7 +23,9 @@ Serve the same JSON via GET /api/status and MQTT. Temperatures are numeric in Ce
 }
 ```
 
-Mode is P1, P2, P3 or null. Both P3 fields are null outside P3. A fault object has a raw string code and an English message. For an unmapped code, the message is null. For an explicitly fault-free state, use a fault object with both fields null.
+Mode is P1, P2, P3 or null. Compatibility P3 fields are populated in P2 and P3, and null outside those modes. A fault object has a raw string code and an English message. For an unmapped code, the message is null. For an explicitly fault-free state, use a fault object with both fields null.
+
+The TJA1020 adapter implements the HTTP status API; see [actual fields and wiring](communication/TJA1020.md). MQTT publication, discovery and control are now implemented; see [MQTT reference](MQTT.md). Earlier proposed action names below are superseded by that reference.
 
 ## MQTT
 
@@ -65,3 +67,25 @@ P1 accepts an absolute heating time from 10 to 90 minutes in steps of 10. The we
 Use heater_running and remaining_seconds in shared status. The local demo counts down from its start time in P1 and stops at zero. Editing the configured duration applies to the next start. On hardware, countdown and stop behavior will follow confirmed heater state and protocol.
 
 The Web UI requires explicit confirmation before starting the heater. Stop is immediate. The proposed set_power action accepts power on or off. Require confirmed to be true for on.
+
+## Power control implementation
+
+POST /api/commands now implements set_power with JSON power on/off; on additionally requires confirmed=true. HTTP 202 acknowledges queueing only. The existing start confirmation dialog is wired to it. GET /api/status includes can_start, can_stop, control_reason and power_command (numeric id, power, result). Request IDs are assigned by the ESP; client-supplied request_id is not implemented. See communication/TJA1020.md for bus ownership, timeout and acknowledgement rules. Other proposed actions and MQTT remain pending.
+
+## Program and settings control implementation
+
+POST /api/commands implements set_settings with mode P1/P2/P3 and a complete settings pair. P1 uses heating_time_minutes (10-90, multiples of 10) and max_temperature_c. P2/P3 use min_temperature_c and max_temperature_c; they share limits. Web/API temperature inputs currently accept integers 0-100 C; this is the application's input boundary, not a verified heater capability range. Device acceptance must be checked through readback.
+
+Examples:
+```json
+{"action":"set_settings","mode":"P1","heating_time_minutes":40,"max_temperature_c":80}
+{"action":"set_settings","mode":"P2","min_temperature_c":50,"max_temperature_c":70}
+```
+
+The adapter sends the recorded 20-byte FA B0 packet with program at byte 3, first/second parameter at bytes 4/5, constant 05 at byte 6, XOR at 18 and FB at 19. Unchanged settings come from actual heater status. There is one pending settings command, no automatic retries, a 3 s unsent expiry and 700 ms response window. The status exposes can_settings and settings_command {id, result, program, first, second}. Queued HTTP acceptance is not device confirmation: matching EA B0 or C0 mode and values confirms. Mismatched and late replies cannot confirm the command; actual received status still updates normally. Start waits for pending settings; stop can cancel settings and takes priority. AUTO with an active display and PASSIVE disable writing. No settings or power commands are sent merely by loading a page or booting.
+
+The existing mode confirmation dialog sends settings for the selected program using that program's stored pair. P1 offers time and maximum; P2/P3 offer their shared minimum/maximum. Inputs report validation and command errors and display actual readback rather than an optimistic edited state. MQTT settings writes are not implemented.
+
+## MQTT implementation
+
+See [MQTT setup, discovery and command reference](MQTT.md). HTTP and MQTT now share executeHeaterCommand and the same physical adapter. HA exposes select/number/button controls with readback-based state.

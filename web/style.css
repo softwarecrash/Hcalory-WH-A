@@ -321,7 +321,8 @@ textarea::placeholder {
 }
 
 button,
-.btn {
+.btn,
+.button {
   appearance: none;
   border: none;
   border-radius: var(--radius);
@@ -339,14 +340,16 @@ button,
 }
 
 button:hover,
-.btn:hover {
+.btn:hover,
+.button:hover {
   background: linear-gradient(135deg, #fff3b6 0%, #ffd460 45%, #e1ae3b 100%);
   transform: translateY(-1px);
   box-shadow: 0 14px 28px rgba(246, 197, 73, 0.22);
 }
 
 button:disabled,
-.btn:disabled {
+.btn:disabled,
+.button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -929,3 +932,14 @@ select option {
     font-size: 15px;
   }
 }
+
+/* Shared navigation/action palette across every page. */
+.btn-outline, .btn-outline:hover {
+  background: linear-gradient(135deg, var(--ea-highlight) 0%, var(--ea-primary) 45%, var(--ea-primary-strong) 100%);
+  color: var(--ea-ink);
+  border-color: var(--ea-primary);
+}
+button:focus-visible, .button:focus-visible, .btn:focus-visible {
+  outline: 2px solid var(--ea-secondary); outline-offset: 3px;
+}
+#particleCanvas { pointer-events: none; }

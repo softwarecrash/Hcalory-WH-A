@@ -10,7 +10,11 @@ The [interface draft](docs/interface.md) describes the dashboard data, MQTT cont
 
 The ESP32 will read two DS18B20 sensors for flow and return temperature on a shared 1-Wire bus. Assign the sensors by their ROM addresses once installed. The display choice is deferred.
 
-Heater protocol, fault mappings and supported commands will be confirmed against the unit and its manual. The dashboard preview is local. ESP32 firmware and MQTT broker integration are pending.
+The ESP32 dashboard now uses live WH-A status through the TJA1020. Local file previews remain demonstrations. Status queries, known fault mappings and explicit start/stop requests are implemented; MQTT integration and program/temperature-setting writes remain pending.
+
+## WH-A status connection
+
+UART2 uses 9600 8N1, with RX GPIO16, TX GPIO17 and NSLP GPIO22 by default. The existing pages retain their layout. The heater configuration API selects AUTO, PASSIVE or POLL; status diagnostics are included in /api/status. The existing power button now sends captured start/stop commands and waits for matching acknowledgement. Program and temperature edits remain unavailable on hardware. See [wiring and bench checks](docs/communication/TJA1020.md).
 
 ## ESP32 network setup
 
@@ -33,3 +37,24 @@ The firmware page uses the Solar2MQTT GitHub updater and manual upload flow. The
 Device Settings scans the DS18B20 bus on GPIO 21 for this board. Assign detected sensors to Flow and Return and save their ROM addresses to NVS. A saved sensor that is disconnected remains visible as not detected.
 
 The MQTT topic prefix defaults to hcalory-wh-a. The Firmware Update page can download the stored configuration as JSON and restore it after confirmation. The backup includes network credentials and sensor assignments. Restore replaces stored settings and restarts the ESP32.
+
+Pin defaults are configured with build_flags in platformio.ini. Change RX, TX and NSLP under Settings → Device Settings → Heater connection, then save and restart. Saved pins override the compiled defaults; Build defaults are displayed for reference; saved pins are edited manually.
+
+## ESP32-C3 SuperMini
+
+Build: `pio run -e esp32_c3_supermini`. Upload: `pio run -e esp32_c3_supermini -t upload`.
+The target uses the ESP32-C3 DevKitM-1 board profile (4 MB flash), native USB Serial/JTAG with CDC logging, and UART1 for the heater. The classic ESP32 target retains UART2. OTA assets must use the environment-specific name: `Hcalory-WH-A_esp32_c3_supermini_V<version>.bin.ota`; the C3 will not select the classic ESP32 OTA image.
+
+Default C3 wiring: TJA RX to GPIO4, TJA TX to GPIO5, TJA SLP to ESP 3V3 (NSLP default -1, externally enabled). DS18B20 uses GPIO3; status LED is reserved on GPIO8. Pins remain configurable under Device Settings. USB GPIO18/19, boot GPIO2/8/9 and flash GPIOs are excluded from the heater pin list. Do not restore classic ESP32 pin settings without changing them for the C3.
+
+For the first upload, if USB is not detected, hold BOOT, tap RESET and release BOOT, then select the newly enumerated port. No firmware waits for a connected USB monitor at boot.
+
+## Live log and interface
+
+Web Serial shows the application's live network, WH-A and health messages through GET /api/log. It mirrors USB application logging into an 8 KiB RAM ring, reads by cursor and bounds the browser view to 100,000 characters. Copy log works on HTTP with a clipboard fallback. Pause autoscroll keeps the reading position while receiving continues. The page reconnects after temporary failures and indicates overwritten/restarted logs. ROM boot output and framework-internal errors are USB-only.
+
+The existing web login protects the log endpoint. Setup AP mode retains its network-setup-only routing. Debug Tools and the empty Heater Settings page have been removed; connection pins remain in Device Settings. All pages use the shared color palette and animated background. MQTT settings are saved and applied after restart; see docs/MQTT.md for Home Assistant discovery and control.
+
+## MQTT and Home Assistant
+
+Configure the TCP broker, credentials and a distinct topic prefix under Settings > MQTT. Enable Home Assistant discovery to add this bridge as a device with program selection, P1 time/maximum temperature, shared P2/P3 limits, start/stop buttons, status/fault/voltage and experimental temperature sensors. Discovery is off by default. A blank broker host disables MQTT. See [MQTT setup and command reference](docs/MQTT.md).

@@ -37,7 +37,7 @@ Byte 3 wählt das Programm. Byte 4 ist für P1 die Zeit, für P2/P3 das Maximum.
 - Selbständige C0-Abfrage ist bereits implementiert, ohne vorher eine Antwortvorlage lernen zu müssen. AUTO fragt nur ohne kürzlich beobachtetes Originaldisplay; PASSIVE sendet nie; POLL setzt einen alleinigen ESP-Controller voraus.
 - Status und bekannte Programmeinstellungen werden nach jeder gültigen Antwort aktualisiert; bei Verbindungsverlust werden öffentliche Heizungswerte nach 5 Sekunden ungültig.
 - A1 Start und A0 Stopp sind implementiert und an den vorhandenen Webknopf angeschlossen, einschließlich Startbestätigung und Rückmeldung. Es gibt keine automatische Wiederholung von Start/Stopp.
-- B0-Schreibfunktionen für Programm, P1-Zeit/Maximum und gemeinsame P2/P3-Grenzen sind noch nicht implementiert. Die bekannte Feldbelegung ermöglicht diese als nächsten Schritt; das darf nicht als bereits vorhandene Funktion dargestellt werden.
+- B0-Schreibfunktionen fuer Programm, P1-Zeit/Maximum und gemeinsame P2/P3-Grenzen sind inzwischen implementiert. HTTP, MQTT und Display verwenden denselben Dispatcher mit Wertepruefung und bestaetigtem Readback; unbekannte Aktuatorfelder bleiben schreibgeschuetzt.
 - Es wird bei Neustart oder nach erster empfangener Antwort nichts automatisch gestartet und keine Einstellungen automatisch zurückgeschrieben.
 
 ## Alternative Wortgrenze Byte 14/15
@@ -62,3 +62,18 @@ Abgas: Byte 14 allein als Fahrenheit ergibt bei 7 bis 35 nur -13,89 bis 1,67 Gra
 ## Aktuelle Abgasanzeige: empirische Kennlinie
 
 Die fruehere experimentelle Byte-14/15-/100-Anzeige wurde ersetzt. exhaust_temperature_c wird jetzt aus Byte 14 nach Kennlinie_Abgas.md berechnet: linear zwischen den Loetkolben-Referenzpunkten, ausserhalb mit den Randsteigungen extrapoliert. Rohwert 7 ergibt 25 C, 19 ergibt 300 C, 35 ergibt 700 C. Anzeige ohne Nachkommastellen, weiterhin experimentell. Byte 14 steht zusaetzlich als exhaust_raw in der API.
+
+
+## Noch offene Aktuatorwerte: Vorbereitung fuer spaetere Betriebsaufnahmen
+
+Geblaese, Dosierpumpe und Umwaelzpumpe sind noch keinem Byte oder Bit zugeordnet. Die Firmware stellt deshalb schreibgeschuetzte Platzhalter bereit:
+
+| Statusobjekt | Vorbereitete Werte | Aktueller Stand |
+|---|---|---|
+| actuators.blower | running, rpm, percent | mapping=unassigned, alle Werte null |
+| actuators.dosing_pump | running, hz, percent | mapping=unassigned, alle Werte null |
+| actuators.circulation_pump | running | mapping=unassigned, Wert null |
+
+Die fuenf offenen Bytes 2, 11, 13, 15, 17 und das Status-/Fehlerbyte 3 sind parallel als raw_byte_N und mit Binaerdarstellung verfuegbar. raw_telemetry.bytes enthaelt alle 20 Bytes, observed_fields die Dezimalwerte und Bitmuster. raw_telemetry.words liefert 13/14 und 14/15 jeweils Big und Little Endian als einheitenlose Rohwoerter; das legt keine Interpretation fest. Byte- und Bitpositionen sind nullbasiert; die Zeichenfolge der Bits steht von Bit 7 links bis Bit 0 rechts.
+
+Auf dem lokalen Display stehen diese Daten unter Settings > Live data > Outputs, im Webinterface unter Blower and pumps / Unassigned telegram fields. MQTT publiziert sie im normalen Status und HA bekommt sechs Diagnose-Sensoren fuer die beobachteten Bytes. Damit koennen Zustandswechsel auch ohne Blick auf die Originalbedieneinheit aufgezeichnet und verglichen werden. Unbekannte Aktuatorwerte bleiben Unassigned/null statt Aus oder 0 Prozent. Bei veralteten Heizungsdaten werden die aktuellen Rohwerte null; der letzte Rahmen mit Alter bleibt in heater_link erhalten. Es gibt keine neuen Aktuator-Schreibbefehle.

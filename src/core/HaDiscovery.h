@@ -12,6 +12,12 @@ const Entity entities[] = {
     {"sensor","byte7","Byte 7 temperature (experimental)","sensor_byte7_fahrenheit_c","°C",nullptr,0,0,0},
     {"sensor","byte12","Byte 12 temperature (experimental)","sensor_byte12_fahrenheit_c","°C",nullptr,0,0,0},
     {"sensor","state","Heater state","heater_state",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_2","Byte 2 (unassigned)","raw_byte_2",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_3","Status byte 3 (raw)","raw_byte_3",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_11","Byte 11 (unassigned)","raw_byte_11",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_13","Byte 13 (unassigned)","raw_byte_13",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_15","Byte 15 (unassigned)","raw_byte_15",nullptr,nullptr,0,0,0},
+    {"sensor","raw_byte_17","Byte 17 (unassigned)","raw_byte_17",nullptr,nullptr,0,0,0},
     {"sensor","fault","Fault","fault",nullptr,nullptr,0,0,0},
     {"select","program","Program","mode",nullptr,"mode",0,0,0},
     {"number","time","P1 heating time","heating_time_minutes","min","time",10,90,10},
@@ -47,6 +53,7 @@ inline void build(int index, const char *deviceId, const char *deviceName, const
         else doc["value_template"]=std::string("{{ value_json.")+e.field+" }}";
     }
     if(e.unit) doc["unit_of_measurement"]=e.unit;
+    if(std::string(e.key).find("raw_byte_")==0){doc["entity_category"]="diagnostic";doc["icon"]="mdi:code-braces";}
     if(std::string(e.component)=="sensor" && e.unit) {
         if(std::string(e.key)=="tank_distance")doc["device_class"]="distance";
         else if(std::string(e.key)=="tank_volume")doc["device_class"]="volume";

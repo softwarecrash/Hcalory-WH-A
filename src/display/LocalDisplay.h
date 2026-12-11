@@ -25,8 +25,8 @@ private:
     TemperatureSensors *temperatures=nullptr;
     WiFiManager *network=nullptr;
     void drawHeader(bool connected);
-    void drawTank();
     void drawHeater(bool connected);
+    void metricTile(int slot,int x,int y,const char *title,const String &value,const String &unit="");
     Page page=Home;
     JsonDocument status;
     String slots[40],message,editingMode;
@@ -45,7 +45,7 @@ private:
     uint32_t commandId=0;String commandKind,lastResult;
     void changePage(Page next);
     void draw();
-    void label(int slot,int x,int y,int w,int h,const String &text,int size=2,uint16_t color=0xef5d);
+    void label(int slot,int x,int y,int w,int h,const String &text,int size=2,uint16_t color=0xe75e);
     void button(int slot,LocalTouch::Rect rect,const String &text,bool enabled=true,bool selected=false);
     void touchTap(int x,int y);
     void calibrate();

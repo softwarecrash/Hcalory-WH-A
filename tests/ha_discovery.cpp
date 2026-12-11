@@ -11,7 +11,8 @@ int main(){std::set<std::string> ids;JsonDocument doc;
   if(e.command){assert(doc["retain"]==false);assert(doc["qos"]==0);assert(doc["command_topic"].as<std::string>()==std::string("heater/test/control/")+e.command);}
   if(std::string(e.component)=="number"){assert(doc["optimistic"]==false);assert(doc["step"]==e.step);}
   if(std::string(e.component)=="select")assert(doc["options"].size()==3);
+  if(std::string(e.key).find("raw_byte_")==0){assert(doc["entity_category"]=="diagnostic");assert(doc["device_class"].isNull());assert(e.command==nullptr);}
   std::cout<<e.component<<" "<<e.key<<" ";serializeJson(doc,std::cout);std::cout<<"\n";
  }
- assert(ids.size()==16);
+ assert(ids.size()==22);
 }

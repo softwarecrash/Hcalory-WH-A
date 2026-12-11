@@ -1,4 +1,5 @@
 #include "WhAHeater.h"
+#include "WhARawTelemetry.h"
 #include <driver/gpio.h>
 #include "pins.h"
 #include "HeaterPins.h"
@@ -192,6 +193,7 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     const uint32_t staleAfter = max(5000UL, intervalMs * 3UL + 700UL);
     const bool connected = s.haveFrame && age < staleAfter;
     doc["heater_connected"] = connected;
+    WhA::writeRawTelemetry(doc,s.frame,connected);
     const bool displayActive = automatic && s.seenDisplay && millis() - s.displayAt < 2500;
     const bool canSend = s.enabled && !passive && !displayActive;
     doc["can_start"] = canSend && connected && s.frame[3] == 0xF0 && !s.power.pending() && !s.settings.pending();

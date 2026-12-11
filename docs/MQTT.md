@@ -52,12 +52,18 @@ Retained and MQTT duplicate-flagged commands are ignored. Incoming payload is bo
 
 ## Home Assistant entities
 
+- Three tank sensors: level, distance and estimated contents.
 - Six sensors: voltage, provisional exhaust temperature, byte-7 and byte-12 Fahrenheit hypotheses, heater state and fault code.
+- Six diagnostic raw-byte sensors: bytes 2, 3, 11, 13, 15 and 17 (zero-based). Byte 3 is the status/error byte; the other assignments remain open. No RPM, percentage, pump rate or actuator state is inferred from them.
 - Program select: P1/P2/P3.
 - Four numbers: P1 heating time, P1 maximum, shared P2/P3 minimum and maximum. Inactive-program controls are unavailable. Numbers/select show readback, not optimistic local settings.
 - Start and stop buttons. Start availability follows fresh idle state; stop follows adapter sending availability.
 
 Availability combines the bridge Last Will topic and status-derived heater/control availability. Experimental temperatures stay explicitly named experimental. No inferred temperature is used for automatic regulation. Program and settings controls are unavailable while another command is pending. Rejected/unconfirmed requests are reported on command_result; in HA the actual state remains unchanged.
+
+Status also contains `actuators.blower` (running/rpm/percent), `actuators.dosing_pump` (running/hz/percent), and `actuators.circulation_pump` (running). Each currently has `mapping: "unassigned"` and null readings. Unknown state is never emitted as false or zero. `raw_telemetry.bytes` contains the complete 20-byte current response; `observed_fields` contains decimal/8-bit representations and `words` contains both endian interpretations of byte pairs 13/14 and 14/15. `raw_byte_2`, `raw_byte_3`, `raw_byte_11`, `raw_byte_13`, `raw_byte_15`, and `raw_byte_17` are the flat diagnostic fields used by HA. All current raw fields become null when heater data is stale. The last received frame remains in heater_link with its age for diagnosis.
+
+Raw telemetry participates in MQTT change detection, so an otherwise unknown byte changing also triggers the next status publication. These are read-only observations, not additional commands. Serial/WebSerial continues to log complete RX frames for later correlation.
 
 Discovery is republished after broker reconnect and Home Assistant's homeassistant/status online birth. Disabling discovery sends retained empty configs for every known entity on the next broker connection, including after saving while the broker was offline. Topic-prefix edits update the same discovery IDs; normal MQTT topics keep working with discovery off. Cleanup cannot contact a previously configured broker after its address/credentials are replaced.
 

@@ -1,6 +1,8 @@
 #include "LocalDisplay.h"
 #include "NotoFonts.h"
-#include "HeaterArtwork.h"
+#include "HeaterSideArtwork.h"
+#include "MqttLogo.h"
+#include "heater/WhARawTelemetry.h"
 #include "DisplayIcons.h"
 #include "heater/HeaterCommands.h"
 #include "core/LogSerial.h"
@@ -8,7 +10,8 @@
 #include <WiFi.h>
 using LocalTouch::Rect;
 namespace {
-constexpr uint16_t bg=0x0843,fg=0xEF5D,accent=0xEDE7,panelColor=0x18C6,muted=0x73AE;
+constexpr uint16_t bg=0x10C4,fg=0xE75E,accent=0x4BF3,panelColor=0x1947,muted=0x95D8;
+constexpr uint16_t border=0x2A0A,caption=0xADD9,wire=0x536F,fuelColor=0xDD8B,waterColor=0x657A;
 constexpr uint16_t good=0x5EAC,error=0xFB2C;
 constexpr Rect programButton{12,52,220,32}, lowButton{240,52,110,32}, highButton{358,52,110,32};
 constexpr Rect powerButton{12,280,456,32}, backButton{12,280,456,32}, applyButton{12,240,456,32};
@@ -17,6 +20,20 @@ constexpr Rect dataButton{12,100,456,32},wifiButton{12,148,456,32},calButton{12,
 constexpr LocalTouch::Point targets[4]={{24,60},{456,60},{24,280},{240,170}};
 String number(JsonVariantConst value,const char *suffix,int digits=0){return value.isNull()?String("--"):String(value.as<double>(),digits)+suffix;}
 String programName(const String &mode){return mode=="P1"?"P1 - Normal":mode=="P2"?"P2 - Cycle":mode=="P3"?"P3 - Constant temperature":"Program --";}
+uint16_t blend(uint16_t color,int alpha){
+    return ((((bg>>11)*(15-alpha)+(color>>11)*alpha+7)/15)<<11)
+        |(((((bg>>5)&63)*(15-alpha)+((color>>5)&63)*alpha+7)/15)<<5)
+        |(((bg&31)*(15-alpha)+(color&31)*alpha+7)/15);
+}
+void alphaMask(HosyondPanel &lcd,int x,int y,int width,const uint8_t *data,size_t size,uint16_t color){
+    int position=0;lcd.startWrite();
+    for(size_t i=0;i<size;++i){
+        const int run=(data[i]>>4)+1,alpha=data[i]&15;
+        if(alpha)for(int n=0;n<run;++n){const int p=position+n;lcd.drawPixel(x+p%width,y+p/width,blend(color,alpha));}
+        position+=run;
+    }
+    lcd.endWrite();
+}
 }
 void LocalDisplay::begin(WhAHeater &adapter,TankSensor &sensor,const HeaterMqtt &broker,TemperatureSensors &external,WiFiManager &wifi) {
     network=&wifi;
@@ -100,8 +117,12 @@ void LocalDisplay::drawHeader(bool connected) {
     const int rssi=wifi?WiFi.RSSI():0;
     const bool broker=mqtt&&mqtt->connected();
     const int strength=!wifi?0:rssi>=-55?3:rssi>=-70?2:1;
-    const String voltage=status["supply_voltage_v"].isNull()?"-- V":number(status["supply_voltage_v"]," V",1);
-    const String key=String(wifi)+":"+String(ap)+":"+String(strength)+":"+String(broker)+":"+String(connected)+":"+voltage;
+    const String mode=status["mode"]|"--";
+    String summary=String(connected?(status["heater_state"]|"Unknown"):"Offline")+" / "+mode;
+    summary+=mode=="P1"?"   "+number(status["heating_time_minutes"]," min")+" / Max "+number(status["p1_max_temperature_c"]," C"):
+        "   Min "+number(status["min_temperature_c"]," C")+" / Max "+number(status["max_temperature_c"]," C");
+    if(!connected)summary="Heater offline";
+    const String key=String(wifi)+":"+String(ap)+":"+String(strength)+":"+String(broker)+":"+summary;
     if(slots[20]==key)return;slots[20]=key;
     lcd.fillRect(0,0,480,31,bg);
     const uint16_t wifiColor=wifi?good:ap?accent:muted;
@@ -115,13 +136,9 @@ void LocalDisplay::drawHeader(bool connected) {
         }
     }
     selectFont(1);
-    lcd.fillCircle(73,16,4,broker?good:muted);lcd.setTextColor(broker?good:muted,bg);lcd.setCursor(84,8);lcd.print("MQTT");
-    lcd.fillCircle(171,16,4,connected?good:error);lcd.setTextColor(connected?good:error,bg);lcd.setCursor(182,8);lcd.print(connected?"Heater online":"Heater offline");
-    lcd.fillRect(383,2,6,4,fg);lcd.fillRect(399,2,6,4,fg);
-    lcd.drawRoundRect(377,6,34,25,3,fg);
-    const String batteryValue=status["supply_voltage_v"].isNull()?"--V":number(status["supply_voltage_v"],"V",1);
-    selectFont(1);lcd.setTextColor(fg,bg);lcd.setTextSize(0.9f,1.0f);
-    lcd.setCursor(394-lcd.textWidth(batteryValue)/2,12);lcd.print(batteryValue);lcd.setTextSize(1);
+    alphaMask(lcd,48,4,MqttLogo::width,MqttLogo::alpha,sizeof(MqttLogo::alpha),broker?good:muted);
+    while(summary.length()&&lcd.textWidth(summary)>340)summary.remove(summary.length()-1);
+    lcd.setTextColor(connected?muted:error,bg);lcd.setCursor(84+(340-lcd.textWidth(summary))/2,(32-lcd.fontHeight())/2);lcd.print(summary);
     lcd.startWrite();
     for(int i=0;i<32*32;++i){
         const uint8_t packed=DisplayIcons::gear[i/2];const int a=((i&1)?packed&15:packed>>4);
@@ -133,67 +150,77 @@ void LocalDisplay::drawHeader(bool connected) {
     }
     lcd.endWrite();
 }
-void LocalDisplay::drawTank() {
-    const auto value=status["tank_level_percent"];
-    const String key=number(value," %",1)+number(status["tank_volume_l"]," L",1);if(slots[21]==key)return;slots[21]=key;
-    lcd.fillRect(330,36,142,210,bg);
-    // Technical reservoir with a shallow top/right face and actual liquid level.
-    lcd.fillTriangle(346,82,358,70,456,70,panelColor);lcd.fillTriangle(346,82,456,70,444,82,panelColor);
-    lcd.fillTriangle(444,82,456,70,456,210,panelColor);lcd.fillTriangle(444,82,456,210,444,222,panelColor);
-    lcd.drawLine(346,82,358,70,fg);lcd.drawLine(358,70,456,70,fg);lcd.drawLine(456,70,456,210,fg);
-    lcd.drawLine(456,70,444,82,fg);lcd.drawLine(456,210,440,222,fg);
-    lcd.drawRoundRect(346,82,98,140,6,fg);lcd.drawEllipse(403,75,12,3,fg);
-    constexpr uint16_t fuel=0x2946;
-    const int height=value.isNull()?0:lround(constrain(value.as<float>(),0.0f,100.0f)*1.28f);
-    const int surface=216-height;
-    if(height>0){lcd.fillRect(350,surface,90,height,fuel);lcd.drawFastHLine(350,surface,7,accent);lcd.drawFastHLine(433,surface,7,accent);}
-    auto text=[&](const String &s,int y,int size,uint16_t color){
-        selectFont(size);const int x=395-lcd.textWidth(s)/2;
-        if(surface>88){lcd.setClipRect(350,88,90,surface-88);lcd.setTextColor(color,bg);lcd.setCursor(x,y);lcd.print(s);}
-        if(height>0){lcd.setClipRect(350,surface,90,height);lcd.setTextColor(color,fuel);lcd.setCursor(x,y);lcd.print(s);}
-        lcd.clearClipRect();
-    };
-    text("Tank",108,1,fg);
-    text(value.isNull()?String("-- %"):String(value.as<float>(),0)+" %",133,3,fg);
-    text(number(status["tank_volume_l"]," L",1),178,1,fg);
+void LocalDisplay::metricTile(int slot,int x,int y,const char *title,const String &value,const String &unit) {
+    const String key=String(title)+":"+value+":"+unit;
+    if(slots[slot]==key)return;slots[slot]=key;
+    lcd.fillRoundRect(x,y,110,40,5,panelColor);lcd.drawRoundRect(x,y,110,40,5,border);
+    selectFont(1);lcd.setTextColor(caption,panelColor);lcd.setCursor(x+8,y+5);lcd.print(title);
+    const int unitWidth=lcd.textWidth(unit);
+    lcd.setCursor(x+102-unitWidth,y+23);lcd.print(unit);
+    selectFont(2);String fitted=value;
+    const int available=unit.length()?90-unitWidth:94;
+    if(lcd.textWidth(fitted)>available)selectFont(1);
+    while(fitted.length()&&lcd.textWidth(fitted)>available)fitted.remove(fitted.length()-1);
+    lcd.setTextColor(fg,panelColor);lcd.setCursor(x+8,y+20);lcd.print(fitted);
 }
 void LocalDisplay::drawHeater(bool connected) {
-    const bool flow=!status["flow_temperature_c"].isNull(),ret=!status["return_temperature_c"].isNull();
-    const String key=String(connected)+String(flow)+String(ret);if(slots[22]==key)return;slots[22]=key;
-    slots[5]=slots[8]="\x01";
-    lcd.fillRect(96,49,234,195,bg);
-    const uint16_t outline=connected?fg:muted;
-    // Actual WH-A technical illustration from the manufacturer's manual cover.
-    lcd.startWrite();
-    for(const auto &s:HeaterArtwork::segments)lcd.drawLine(100+lround(s[0]*1.2f),54+lround(s[1]*1.2f),100+lround(s[2]*1.2f),54+lround(s[3]*1.2f),outline);
-    lcd.endWrite();
-    // Value callouts stay outside the original illustration.
-    lcd.drawLine(276,199,276,215,accent);
-    lcd.drawLine(90,116,98,116,muted);lcd.drawLine(98,116,134,150,muted);lcd.fillCircle(134,150,2,fg);
-    lcd.drawLine(90,202,114,202,muted);lcd.drawLine(114,202,152,188,muted);lcd.fillCircle(152,188,2,fg);
-    if(flow){lcd.drawLine(160,49,160,56,muted);lcd.drawLine(160,56,183,72,muted);lcd.fillCircle(183,72,2,fg);}
-    if(ret){lcd.drawLine(268,49,268,57,muted);lcd.drawLine(268,57,226,80,muted);lcd.fillCircle(226,80,2,fg);}
+    const String key=String(connected);if(slots[22]==key)return;slots[22]=key;
+    for(int i=0;i<20;++i)slots[i]="\x01";
+    lcd.fillRect(12,40,456,218,bg);
+    alphaMask(lcd,155,80,HeaterSideArtwork::width,HeaterSideArtwork::alpha,sizeof(HeaterSideArtwork::alpha),connected?0xB63A:muted);
+    // Orthogonal leaders from the approved 480x320 side-view preview.
+    auto segment=[&](int x1,int y1,int x2,int y2,bool dashed=false){
+        if(!dashed){lcd.drawLine(x1,y1,x2,y2,wire);return;}
+        const int length=abs(x2-x1)+abs(y2-y1),dx=(x2>x1)-(x2<x1),dy=(y2>y1)-(y2<y1);
+        for(int p=0;p<=length;++p)if(p%6<3)lcd.drawPixel(x1+p*dx,y1+p*dy,wire);
+    };
+    segment(358,64,346,64,true);segment(346,64,346,84,true);segment(346,84,233,84,true);segment(233,84,233,100,true);
+    segment(358,110,340,110,true);segment(340,110,340,94,true);segment(340,94,249,94,true);segment(249,94,249,100,true);
+    segment(122,110,132,110);segment(132,110,132,125);segment(132,125,219,125);
+    segment(122,156,136,156);segment(136,156,136,147);segment(136,147,219,147);
+    segment(358,156,348,156);segment(348,156,348,116);segment(348,116,310,116);
+    segment(122,202,130,202);segment(130,202,130,237);segment(130,237,144,237);
+    segment(358,202,350,202);segment(350,202,350,237);segment(350,237,337,237);
+    segment(264,207,264,218);segment(264,218,240,218);segment(240,218,240,226);
+    auto pump=[&](int x,int y,uint16_t color){
+        lcd.fillRoundRect(x,y,22,10,3,bg);lcd.drawRoundRect(x,y,22,10,3,color);
+        lcd.drawLine(x+5,y,x+5,y+9,color);lcd.drawLine(x+17,y,x+17,y+9,color);
+        lcd.drawLine(x-6,y+5,x,y+5,color);lcd.drawLine(x+22,y+5,x+28,y+5,color);
+    };
+    pump(144,232,fuelColor);pump(315,232,waterColor);
 }
+
 void LocalDisplay::draw() {
     const bool connected=status["heater_connected"]|false,canEdit=status["can_settings"]|false;
     const String mode=status["mode"]|"--";
     if(page==Home){
-        drawHeader(connected);
-        label(0,12,40,84,24,connected?(status["heater_state"]|"Unknown"):"Offline");
-        drawHeater(connected);
-        label(2,12,84,78,16,"Internal 1",1,muted);
-        label(4,12,104,78,24,number(status["sensor_byte7_fahrenheit_c"]," C",1));
-        label(6,12,170,78,16,"Internal 2",1,muted);
-        label(7,12,190,78,24,number(status["sensor_byte12_fahrenheit_c"]," C",1));
-        label(5,272,218,56,24,number(status["exhaust_temperature_c"]," C"),2,accent);
-        label(16,110,34,100,15,status["flow_temperature_c"].isNull()?String(""):"Flow "+number(status["flow_temperature_c"]," C",1),1);
-        label(17,214,34,114,15,status["return_temperature_c"].isNull()?String(""):"Return "+number(status["return_temperature_c"]," C",1),1);
-        drawTank();
+        drawHeader(connected);drawHeater(connected);
+        metricTile(0,12,44,"Supply",number(status["supply_voltage_v"],"",1),"V");
+        metricTile(1,12,90,"Internal 1",number(status["sensor_byte7_fahrenheit_c"],"",1),"C");
+        metricTile(2,12,136,"Internal 2",number(status["sensor_byte12_fahrenheit_c"],"",1),"C");
+        metricTile(4,358,44,"Flow",number(status["flow_temperature_c"],"",1),"C");
+        metricTile(5,358,90,"Return",number(status["return_temperature_c"],"",1),"C");
+        auto output=[&](const char *name,const char *rate,const char *defaultUnit,int digits,String &unit){
+            unit=defaultUnit;const auto a=status["actuators"][name];
+            if(String(a["mapping"]|"unassigned")!="mapped")return String("--");
+            if(rate&&!a[rate].isNull())return number(a[rate],"",digits);
+            if(!a["percent"].isNull()){unit="%";return number(a["percent"],"",0);}
+            unit="";return a["running"].isNull()?String("--"):String(a["running"].as<bool>()?"On":"Off");
+        };
+        String unit;String value=output("blower","rpm","rpm",0,unit);metricTile(6,358,136,"Blower",value,unit);
+        value=output("dosing_pump","hz","Hz",1,unit);metricTile(3,12,182,"Dosing pump",value,unit);
+        value=output("circulation_pump",nullptr,"",0,unit);metricTile(7,358,182,"Water pump",value,unit);
+        const String exhaust=number(status["exhaust_temperature_c"],"");
+        if(slots[8]!=exhaust){
+            slots[8]=exhaust;lcd.fillRoundRect(192,226,96,30,5,panelColor);lcd.drawRoundRect(192,226,96,30,5,border);
+            selectFont(1);lcd.setTextColor(caption,panelColor);lcd.setCursor(200,235);lcd.print("Exhaust");lcd.setCursor(277,239);lcd.print("C");
+            selectFont(2);if(lcd.textWidth(exhaust)>30)selectFont(1);
+            lcd.setTextColor(fg,panelColor);lcd.setCursor(249,231);lcd.print(exhaust);
+        }
         const String fault=status["fault"]["code"]|"";
-        label(8,12,226,240,18,programName(mode),1,muted);
+        label(9,12,260,456,16,fault.length()?fault:message,1,fault.length()?error:accent);
         const bool stop=!connected||status["state_raw"].as<int>()!=0xF0;
         button(11,powerButton,stop?(connected?"Stop heater":"Send STOP (status unknown)"):"Start heater",status[stop?"can_stop":"can_start"]|false);
-        label(12,12,246,456,16,fault.length()?fault+"  "+String(status["fault"]["message"]|""):message,1,fault.length()?error:accent);
     }else if(page==SettingsPage){
         label(0,12,2,456,28,"Settings");
         button(8,programButton,programName(mode),canEdit);
@@ -239,9 +266,9 @@ void LocalDisplay::adjustEdited(int direction){
 }
 void LocalDisplay::drawDetails() {
     label(0,12,2,456,28,"Live data");
-    const char *tabs[]={"Sensors","Heater","Bus"};
-    for(int i=0;i<3;++i)button(i+1,{12+i*156,40,144,32},tabs[i],true,detailTab==i);
-    button(4,backButton,"Back");
+    const char *tabs[]={"Sensors","Heater","Bus","Outputs"};
+    for(int i=0;i<4;++i)button(i+1,{12+i*116,40,108,32},tabs[i],true,detailTab==i);
+    button(27,backButton,"Back");
     auto row=[&](int i,const String &name,const String &value){label(5+i*2,12,80+i*16,214,16,name,1,muted);label(6+i*2,230,80+i*16,238,16,value,1);};
     const auto link=status["heater_link"];
     auto n=[&](const char *name,const char *suffix="",int digits=0){return number(status[name],suffix,digits);};
@@ -269,7 +296,7 @@ void LocalDisplay::drawDetails() {
         row(8,"Fault",status["fault"]["code"]|"none");
         label(23,12,224,456,16,status["control_reason"]|"",1,accent);
         label(26,12,240,456,14,status["fault"]["message"]|"",1,error);
-    }else{
+    }else if(detailTab==2){
         row(0,"Bus mode / baud",String(link["mode"]|"--")+" / "+number(link["baud"],""));
         row(1,"RX / TX / NSLP",number(link["rx_pin"],"")+" / "+number(link["tx_pin"],"")+" / "+number(link["nslp_pin"],""));
         row(2,"Poll / stale threshold",number(link["poll_interval_ms"]," ms")+" / "+number(link["stale_after_ms"]," ms"));
@@ -282,6 +309,26 @@ void LocalDisplay::drawDetails() {
         label(21,12,208,456,16,frame.substring(0,30),1);label(23,12,224,456,16,frame.substring(30),1);
         const String ip=WiFi.status()==WL_CONNECTED?WiFi.localIP().toString():WiFi.softAPIP().toString();
         label(26,12,240,456,14,"IP "+ip,1,muted);
+    }else{
+        auto rawByte=[&](int position){
+            const String key="raw_byte_"+String(position);const auto value=status[key];if(value.isNull())return String("--");
+            const uint8_t raw=value.as<uint8_t>();char bits[9],text[32];WhA::bits8(raw,bits);snprintf(text,sizeof text,"0x%02X / %u / %s",raw,raw,bits);return String(text);
+        };
+        auto output=[&](const char *name,const char *field,const char *unit){
+            const auto a=status["actuators"][name];if(String(a["mapping"]|"unassigned")!="mapped")return String("Unassigned");
+            const auto value=a[field];if(value.isNull())return String("--");
+            if(String(field)=="running")return String(value.as<bool>()?"On":"Off");return number(value,unit,1);
+        };
+        row(0,"Blower running",output("blower","running",""));
+        const String blower=output("blower","rpm"," rpm");
+        row(1,"Blower rpm / %",blower=="Unassigned"?blower:blower+" / "+output("blower","percent"," %"));
+        row(2,"Dosing pump running",output("dosing_pump","running",""));
+        const String dose=output("dosing_pump","hz"," Hz");
+        row(3,"Dosing pump Hz / %",dose=="Unassigned"?dose:dose+" / "+output("dosing_pump","percent"," %"));
+        row(4,"Circulation pump",output("circulation_pump","running",""));
+        const int positions[]={2,11,13,15,17};
+        for(int i=0;i<5;++i)row(5+i,"Byte "+String(positions[i]),rawByte(positions[i]));
+        label(26,12,240,456,14,"State byte 3: "+rawByte(3),1,muted);
     }
 }
 bool LocalDisplay::command(JsonDocument &request) {
@@ -317,7 +364,7 @@ void LocalDisplay::touchTap(int x,int y) {
         }
     }else{
         if(backButton.contains(x,y)){message="";changePage(page==Start?Home:SettingsPage);return;}
-        if(page==Details){for(int i=0;i<3;++i)if(Rect{12+i*156,40,144,32}.contains(x,y)){detailTab=i;changePage(Details);return;}return;}
+        if(page==Details){for(int i=0;i<4;++i)if(Rect{12+i*116,40,108,32}.contains(x,y)){detailTab=i;changePage(Details);return;}return;}
         if(page==Program){
             for(int i=0;i<3;++i)if(Rect{12,52+i*48,456,32}.contains(x,y)&&canEdit){selectedProgram=i;return;}
         }else if(page!=Start){

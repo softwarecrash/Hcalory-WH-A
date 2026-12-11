@@ -44,6 +44,7 @@
     dt { color: var(--ea-text-2); }
     dd { margin: 0; text-align: right; font-weight: 600; }
     #current { color: #ffd070; }
+    #raw-frame { font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
     @media (max-width: 360px) {
       body { padding: .625rem; }
@@ -92,6 +93,29 @@
         <div><dt>Distance to surface</dt><dd id="tank-distance">Unavailable</dd></div>
         <div id="tank-volume-card" hidden><dt>Estimated contents</dt><dd id="tank-volume">Unavailable</dd></div>
       </dl><p id="tank-state" role="status"></p>
+    </section>
+    <section class="panel" aria-labelledby="outputs-heading">
+      <h2 id="outputs-heading">Blower and pumps</h2>
+      <dl>
+        <div><dt>Blower running</dt><dd id="blower-running">Unassigned</dd></div>
+        <div><dt>Blower speed / output</dt><dd id="blower-speed">Unassigned</dd></div>
+        <div><dt>Dosing pump running</dt><dd id="dosing-running">Unassigned</dd></div>
+        <div><dt>Dosing pump rate / output</dt><dd id="dosing-rate">Unassigned</dd></div>
+        <div><dt>Circulation pump</dt><dd id="circulation-running">Unassigned</dd></div>
+      </dl>
+    </section>
+    <section class="panel" aria-labelledby="raw-heading">
+      <h2 id="raw-heading">Unassigned telegram fields</h2>
+      <dl>
+        <div><dt>Byte 2</dt><dd id="raw-byte-2">Unavailable</dd></div>
+        <div><dt>Status byte 3</dt><dd id="raw-byte-3">Unavailable</dd></div>
+        <div><dt>Byte 11</dt><dd id="raw-byte-11">Unavailable</dd></div>
+        <div><dt>Byte 13</dt><dd id="raw-byte-13">Unavailable</dd></div>
+        <div><dt>Byte 15</dt><dd id="raw-byte-15">Unavailable</dd></div>
+        <div><dt>Byte 17</dt><dd id="raw-byte-17">Unavailable</dd></div>
+      </dl>
+      <p>Raw values: hexadecimal / decimal / bits. Actuator assignments are still open.</p>
+      <pre id="raw-frame">Unavailable</pre>
     </section>
     <section class="panel" aria-labelledby="fault-heading">
       <h2 id="fault-heading">Diagnostics</h2>

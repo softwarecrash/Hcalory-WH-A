@@ -25,6 +25,28 @@ function faultText(fault) {
 function render(status, demo = false) {
   const connected = status.heater_connected === true;
   const mode = connected && ["P1", "P2", "P3"].includes(status.mode) ? status.mode : null;
+  const output = (name, key, unit = "") => {
+    const actuator = status.actuators?.[name];
+    if (actuator?.mapping !== "mapped") return "Unassigned";
+    if (!connected || actuator[key] === null || actuator[key] === undefined) return unavailable;
+    if (key === "running") return actuator[key] === true ? "On" : actuator[key] === false ? "Off" : unavailable;
+    return Number.isFinite(actuator[key]) ? actuator[key].toFixed(1) + unit : unavailable;
+  };
+  field("blower-running").textContent = output("blower", "running");
+  field("blower-speed").textContent = status.actuators?.blower?.mapping === "mapped"
+    ? output("blower", "rpm", " rpm") + " / " + output("blower", "percent", " %") : "Unassigned";
+  field("dosing-running").textContent = output("dosing_pump", "running");
+  field("dosing-rate").textContent = status.actuators?.dosing_pump?.mapping === "mapped"
+    ? output("dosing_pump", "hz", " Hz") + " / " + output("dosing_pump", "percent", " %") : "Unassigned";
+  field("circulation-running").textContent = output("circulation_pump", "running");
+  for (const byte of [2, 3, 11, 13, 15, 17]) {
+    const value = status["raw_byte_" + byte];
+    field("raw-byte-" + byte).textContent = connected && Number.isInteger(value) && value >= 0 && value <= 255
+      ? "0x" + value.toString(16).toUpperCase().padStart(2, "0") + " / " + value + " / " + value.toString(2).padStart(8, "0") : unavailable;
+  }
+  const bytes = status.raw_telemetry?.bytes;
+  field("raw-frame").textContent = connected && Array.isArray(bytes) && bytes.length === 20
+    ? [bytes.slice(0, 10), bytes.slice(10)].map(part => part.map(v => v.toString(16).toUpperCase().padStart(2, "0")).join(" ")).join("\n") : unavailable;
   field("connection").textContent = demo ? "Demo data" : connected ? "Heater connected" : "Heater data unavailable";
   field("voltage").textContent = connected && Number.isFinite(status.supply_voltage_v) ? status.supply_voltage_v.toFixed(2) + " V" : unavailable;
   field("exhaust").textContent = connected && Number.isFinite(status.exhaust_temperature_c) ? status.exhaust_temperature_c.toFixed(0) + " \u00b0C" : unavailable;

@@ -58,3 +58,7 @@ The existing web login protects the log endpoint. Setup AP mode retains its netw
 ## MQTT and Home Assistant
 
 Configure the TCP broker, credentials and a distinct topic prefix under Settings > MQTT. Enable Home Assistant discovery to add this bridge as a device with program selection, P1 time/maximum temperature, shared P2/P3 limits, start/stop buttons, status/fault/voltage and experimental temperature sensors. Discovery is off by default. A blank broker host disables MQTT. See [MQTT setup and command reference](docs/MQTT.md).
+
+## Tank sensor
+
+Optional HC-SR04 support is configurable under Device Settings > Tank sensor. Default pins: C3 TRIG6/ECHO7; classic ESP32 TRIG25/ECHO26, defined in platformio.ini and overridable in the web UI. The sensor starts disabled. Configure distances for empty/full and optionally litres. Dashboard, MQTT and HA expose the filtered level, distance and estimated volume. Echo capture does not block heater polling. See [wiring and calibration](docs/TankSensor.md); a 5 V ECHO requires 3.3 V level adaptation.

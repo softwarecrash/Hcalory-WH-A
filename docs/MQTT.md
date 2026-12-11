@@ -68,3 +68,7 @@ Desktop tests cover the shared command dispatcher, full-pair preservation, valid
 After flashing, configure MQTT and enable discovery. Check the bridge device in HA, change P1 time, select P2, edit shared limits and select P3. Compare returned values with the web interface and WH-A RX frames. Check loss/recovery of heater and broker, retained-command rejection and discovery removal. Test start only when intentional; no start is sent by the build/tests.
 
 Sources: [HA MQTT discovery](https://www.home-assistant.io/integrations/mqtt/), [MQTT numbers](https://www.home-assistant.io/integrations/number.mqtt/), [MQTT select](https://www.home-assistant.io/integrations/select.mqtt/), [MQTT buttons](https://www.home-assistant.io/integrations/button.mqtt/).
+
+## Tank sensor extension
+
+HC-SR04 tank fields are included in /status. Discovery additionally exposes Tank level (%), Tank distance (cm), and optional estimated Tank contents (L), using tank availability independently of the heater. See [Tank sensor configuration](TankSensor.md). There are now 16 discovery entities in total. No MQTT tank calibration commands are implemented; calibration and GPIO changes use Device Settings and a saved restart.

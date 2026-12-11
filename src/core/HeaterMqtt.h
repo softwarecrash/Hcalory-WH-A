@@ -5,10 +5,11 @@
 #include <atomic>
 #include "core/SettingsPrefs.h"
 #include "heater/WhAHeater.h"
+#include "core/TankSensor.h"
 
 class HeaterMqtt {
 public:
-    void begin(Settings &settings, WhAHeater &heater);
+    void begin(Settings &settings, WhAHeater &heater, TankSensor &tank);
     void loop(bool networkReady);
     bool connected() const { return client.connected(); }
     bool configured() const { return enabled; }
@@ -17,6 +18,7 @@ private:
     struct Pending { uint32_t id=0; bool active=false; String requestId, result; } power, settingsCommand;
     espMqttClientAsync client;
     WhAHeater *heater = nullptr;
+    TankSensor *tank = nullptr;
     QueueHandle_t incoming = nullptr;
     size_t assembled = 0;
     std::atomic<uint32_t> generation{0};

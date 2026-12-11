@@ -89,3 +89,7 @@ The existing mode confirmation dialog sends settings for the selected program us
 ## MQTT implementation
 
 See [MQTT setup, discovery and command reference](MQTT.md). HTTP and MQTT now share executeHeaterCommand and the same physical adapter. HA exposes select/number/button controls with readback-based state.
+
+## Flash budget preference
+
+User decision: keep HTTPS/GitHub OTA for now, but it may be removed later if flash space becomes tight. This is a fallback option, not an instruction to remove it now. Keep manual firmware upload via the web interface as the intended alternative. TLS/HTTP dependencies are shared; determine actual savings with a before/after build rather than summing library totals.

@@ -83,6 +83,15 @@ function render(status, demo = false) {
       expired_without_sending: "Settings expired without sending.", write_failed: "Settings transmission failed."};
     field("settings-status").textContent = messages[status.settings_command.result] || "";
   }
+  field("tank-panel").hidden = status.tank_enabled !== true;
+  const tankAvailable = status.tank_available === true;
+  field("tank-level").textContent = tankAvailable && Number.isFinite(status.tank_level_percent) ? status.tank_level_percent.toFixed(1) + " %" : unavailable;
+  field("tank-distance").textContent = tankAvailable && Number.isFinite(status.tank_distance_cm) ? status.tank_distance_cm.toFixed(1) + " cm" : unavailable;
+  field("tank-volume-card").hidden = !tankAvailable || !Number.isFinite(status.tank_volume_l);
+  field("tank-volume").textContent = tankAvailable && Number.isFinite(status.tank_volume_l) ? status.tank_volume_l.toFixed(2) + " L" : unavailable;
+  const tankStates = {disabled:"Disabled", invalid_calibration:"Invalid calibration", pin_conflict:"Invalid or conflicting GPIOs",
+    waiting_for_echo:"Waiting for sensor", no_echo:"No echo", out_of_range:"Distance outside sensor range", echo_stuck_high:"ECHO stuck high"};
+  field("tank-state").textContent = tankAvailable && status.tank_status === "ok" ? "" : tankStates[status.tank_status] || "Tank sensor unavailable";
   field("fault").textContent = faultText(connected ? status.fault : null);
 }
 

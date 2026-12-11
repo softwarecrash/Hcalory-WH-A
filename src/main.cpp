@@ -17,6 +17,8 @@
 #include "heater/HeaterPins.h"
 #include "heater/HeaterCommands.h"
 #include "core/HeaterMqtt.h"
+#include "core/TankSensor.h"
+#include "core/TankPins.h"
 
 Settings _settings;
 
@@ -25,6 +27,7 @@ namespace
 AsyncWebServer _server(80);
 WhAHeater _heater;
 HeaterMqtt _mqtt;
+TankSensor _tank;
 GitHubOtaUpdater _otaUpdater("softwarecrash", "Hcalory-WH-A", FIRMWARE_VERSION, FIRMWARE_TARGET);
 std::atomic<uint32_t> g_restartAt{0};
 WiFiManager _wifiManager(_server);
@@ -200,8 +203,9 @@ void setup()
                   _settings.get.heaterNslpPin(), _settings.get.heaterBusMode(),
                   _settings.get.pollIntervalMs());
 
+    _tank.begin(_settings);
     _wifiManager.begin();
-    _mqtt.begin(_settings, _heater);
+    _mqtt.begin(_settings, _heater, _tank);
     _otaUpdater.begin([] { return _wifiManager.getConnectionState() && !_wifiManager.isInApMode(); });
 
     _server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
@@ -254,6 +258,7 @@ void setup()
     serveAsset("/index.html", index_html_gz_mime, index_html_gz, index_html_gz_len);
     serveAsset("/mqtt.html", mqtt_html_gz_mime, mqtt_html_gz, mqtt_html_gz_len);
     serveAsset("/mqtt.js", mqtt_js_gz_mime, mqtt_js_gz, mqtt_js_gz_len);
+    serveAsset("/tank.js", tank_js_gz_mime, tank_js_gz, tank_js_gz_len);
     serveAsset("/settings.html", settings_html_gz_mime, settings_html_gz, settings_html_gz_len);
     serveAsset("/style.css", style_css_gz_mime, style_css_gz, style_css_gz_len);
     serveAsset("/webserial.html", webserial_html_gz_mime, webserial_html_gz, webserial_html_gz_len);
@@ -299,7 +304,8 @@ void setup()
         doc["interval"] = _settings.get.pollIntervalMs();
         JsonArray allowed = doc["allowedPins"].to<JsonArray>();
         for (int pin = 0; pin <= 39; ++pin)
-            if (WhA::usablePin(pin)) allowed.add(pin);
+            if (WhA::usablePin(pin) && (!_settings.get.tankEnabled() ||
+                (pin != _settings.get.tankTrigPin() && pin != _settings.get.tankEchoPin()))) allowed.add(pin);
         JsonObject defaults = doc["defaults"].to<JsonObject>();
         defaults["rx"] = PIN_HEATER_RX_DEFAULT;
         defaults["tx"] = PIN_HEATER_TX_DEFAULT;
@@ -319,6 +325,11 @@ void setup()
         if (!parsePin("rx", rx) || !parsePin("tx", tx) || !parsePin("nslp", nslp) ||
             !WhA::validPins(rx, tx, nslp))
             return request->send(400, "text/plain", "Choose different available GPIOs for RX, TX and NSLP.");
+        if (_settings.get.tankEnabled() &&
+            (rx==_settings.get.tankTrigPin() || rx==_settings.get.tankEchoPin() ||
+             tx==_settings.get.tankTrigPin() || tx==_settings.get.tankEchoPin() ||
+             (nslp>=0 && (nslp==_settings.get.tankTrigPin() || nslp==_settings.get.tankEchoPin()))))
+            return request->send(400,"text/plain","GPIO is reserved by the enabled tank sensor.");
         const String mode = request->getParam("mode", true)->value();
         const String value = request->getParam("interval", true)->value();
         const int interval = value.toInt();
@@ -333,6 +344,44 @@ void setup()
         if (!_settings.save()) return request->send(500, "text/plain", "Could not save settings.");
         g_restartAt = millis() + 1500;
         request->send(200, "text/plain", "Heater connection saved. Restarting.");
+    });
+    _server.on("/api/tank/config", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument doc;
+        doc["enabled"]=_settings.get.tankEnabled();doc["trig"]=_settings.get.tankTrigPin();doc["echo"]=_settings.get.tankEchoPin();
+        doc["empty_cm"]=_settings.get.tankEmptyCm();doc["full_cm"]=_settings.get.tankFullCm();doc["capacity_l"]=_settings.get.tankCapacityL();
+        doc["defaults"]["trig"]=PIN_TANK_TRIG_DEFAULT;doc["defaults"]["echo"]=PIN_TANK_ECHO_DEFAULT;
+        auto trigger=doc["triggerPins"].to<JsonArray>(), echo=doc["echoPins"].to<JsonArray>();
+        for(int pin=0;pin<=39;++pin){
+            const bool free=pin!=_settings.get.heaterRxPin() && pin!=_settings.get.heaterTxPin() && pin!=_settings.get.heaterNslpPin() &&
+                pin!=_settings.get.ds18b20Pin() && pin!=_settings.get.statusLedPin();
+            if(free && Tank::outputPin(pin))trigger.add(pin);
+            if(free && Tank::inputPin(pin))echo.add(pin);
+        }
+        _tank.writeStatus(doc);sendJson(request,doc);
+    });
+    _server.on("/api/tank/config", HTTP_POST, [](AsyncWebServerRequest *request) {
+        for(const char *key:{"enabled","trig","echo","empty_cm","full_cm","capacity_l"})
+            if(!request->hasParam(key,true))return request->send(400,"text/plain","Missing tank setting.");
+        const String active=request->getParam("enabled",true)->value();
+        const String trigText=request->getParam("trig",true)->value(),echoText=request->getParam("echo",true)->value();
+        const int trig=trigText.toInt(),echo=echoText.toInt();
+        auto number=[request](const char *key,double &out){
+            const String text=request->getParam(key,true)->value();char *end=nullptr;
+            out=strtod(text.c_str(),&end);return text.length() && end && *end==0 && std::isfinite(out);
+        };
+        double empty,full,capacity;
+        if((active!="0" && active!="1") || trigText!=String(trig) || echoText!=String(echo) ||
+            !Tank::outputPin(trig) || !Tank::inputPin(echo) || trig==echo ||
+            !number("empty_cm",empty) || !number("full_cm",full) || !number("capacity_l",capacity) ||
+            !Tank::calibrationValid(empty,full,capacity))
+            return request->send(400,"text/plain","Choose distinct GPIOs, distances 2-400 cm, empty at least 0.5 cm greater than full, capacity 0-10000 L.");
+        if(active=="1" && !Tank::pinsValid(trig,echo,_settings.get.heaterRxPin(),_settings.get.heaterTxPin(),_settings.get.heaterNslpPin(),
+            _settings.get.ds18b20Pin(),_settings.get.statusLedPin()))
+            return request->send(400,"text/plain","Tank GPIO conflicts with the heater, USB, temperature bus or LED.");
+        _settings.set.tankEnabled(active=="1");_settings.set.tankTrigPin(trig);_settings.set.tankEchoPin(echo);
+        _settings.set.tankEmptyCm(empty);_settings.set.tankFullCm(full);_settings.set.tankCapacityL(capacity);
+        if(!_settings.save())return request->send(500,"text/plain","Could not save tank settings.");
+        g_restartAt=millis()+1500;request->send(200,"text/plain","Tank settings saved. Restarting.");
     });
     _server.on("/api/settings/sensors", HTTP_GET, [](AsyncWebServerRequest *request) {
         JsonDocument result = scanTemperatureSensors();
@@ -413,7 +462,7 @@ void setup()
         JsonDocument parsed;
         if (deserializeJson(parsed, backup) ||
             (!parsed["network"].is<JsonObject>() && !parsed["mqtt"].is<JsonObject>() &&
-             !parsed["device"].is<JsonObject>()) ||
+             !parsed["device"].is<JsonObject>() && !parsed["tank"].is<JsonObject>()) ||
             !_settings.restore(backup, true))
             return request->send(400, "text/plain", "Invalid settings backup.");
         g_restartAt = millis() + 2000;
@@ -428,6 +477,7 @@ void setup()
         status["apMode"] = _wifiManager.isInApMode();
         status["ip"] = _wifiManager.ipAddress();
         _heater.writeStatus(status);
+        _tank.writeStatus(status);
         String json;
         serializeJson(status, json);
         request->send(200, "application/json", json);
@@ -736,6 +786,7 @@ void loop()
         (restartAt != 0 && static_cast<int32_t>(now - restartAt) >= 0))
         ESP.restart();
     _heater.loop();
+    _tank.loop();
     static uint32_t lastDiagnostics = 0;
     if (now - lastDiagnostics >= 5000) {
         lastDiagnostics = now;

@@ -13,5 +13,5 @@ int main(){std::set<std::string> ids;JsonDocument doc;
   if(std::string(e.component)=="select")assert(doc["options"].size()==3);
   std::cout<<e.component<<" "<<e.key<<" ";serializeJson(doc,std::cout);std::cout<<"\n";
  }
- assert(ids.size()==13);
+ assert(ids.size()==16);
 }

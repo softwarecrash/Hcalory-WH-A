@@ -6,6 +6,7 @@
   <title>Device Settings · Hcalory WH-A</title>
   <link rel="stylesheet" href="controls.css">
   <script src="backgroundCanvas.js" defer></script>
+  <script src="tank.js" defer></script>
 </head>
 <body class="settings">
   <canvas id="particleCanvas" aria-hidden="true"></canvas>
@@ -37,6 +38,25 @@
         <button id="save-heater" disabled>Save and restart</button>
       </form>
       <p id="heater-status" role="status"></p>
+    </section>
+    <section class="settings-fields" aria-label="Tank sensor">
+      <h2>Tank sensor (HC-SR04)</h2>
+      <p>Mount facing down toward the liquid. Distances are measured from the sensor to the surface.</p>
+      <form id="tank-form">
+        <label class="checkbox"><input id="tank-enabled" type="checkbox" disabled> Enable tank sensor</label>
+        <label>TRIG GPIO<select name="trig" id="tank-trig" disabled></select></label>
+        <label>ECHO GPIO<select name="echo" id="tank-echo" disabled></select></label>
+        <label>Distance at 0% / empty (cm)<input name="empty_cm" id="tank-empty" type="number" min="2" max="400" step="0.1" required disabled></label>
+        <button id="tank-use-empty" type="button" disabled>Use current distance for 0%</button>
+        <label>Distance at 100% / full (cm)<input name="full_cm" id="tank-full" type="number" min="2" max="400" step="0.1" required disabled></label>
+        <button id="tank-use-full" type="button" disabled>Use current distance for 100%</button>
+        <label>Tank capacity (litres; 0 disables volume estimate)<input name="capacity_l" id="tank-capacity" type="number" min="0" max="10000" step="0.01" required disabled></label>
+        <p>Empty distance must exceed full distance by at least 0.5 cm. Percentage is linear in liquid height; volume assumes a uniform tank cross-section.</p>
+        <p>For a 5 V HC-SR04: supply VCC with 5 V, share GND, and reduce ECHO to 3.3 V using a divider or level shifter before connecting to the ESP32.</p>
+        <p id="tank-defaults"></p><button id="tank-save" type="submit" disabled>Save and restart</button>
+      </form>
+      <p id="tank-live" role="status">Loading tank sensor...</p>
+      <p id="tank-config-status" role="status"></p>
     </section>
     <a class="button" href="settings.html">Back to settings</a>
   </main>

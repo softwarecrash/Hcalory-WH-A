@@ -4,6 +4,9 @@
 namespace WhAHA {
 struct Entity { const char *component, *key, *name, *field, *unit, *command; int minimum, maximum, step; };
 const Entity entities[] = {
+    {"sensor","tank_level","Tank level","tank_level_percent","%",nullptr,0,0,0},
+    {"sensor","tank_distance","Tank distance","tank_distance_cm","cm",nullptr,0,0,0},
+    {"sensor","tank_volume","Tank contents (estimated)","tank_volume_l","L",nullptr,0,0,0},
     {"sensor","voltage","Supply voltage","supply_voltage_v","V",nullptr,0,0,0},
     {"sensor","exhaust","Exhaust temperature (experimental)","exhaust_temperature_c","°C",nullptr,0,0,0},
     {"sensor","byte7","Byte 7 temperature (experimental)","sensor_byte7_fahrenheit_c","°C",nullptr,0,0,0},
@@ -29,7 +32,9 @@ inline void build(int index, const char *deviceId, const char *deviceName, const
     JsonArray availability=doc["availability"].to<JsonArray>();
     availability.add<JsonObject>()["topic"]=willTopic;
     JsonObject data=availability.add<JsonObject>();data["topic"]=std::string(base)+"/status";
-    std::string condition="value_json.heater_connected";
+    const bool isTank=std::string(e.key).find("tank_")==0;
+    std::string condition=isTank ? "value_json.tank_available" : "value_json.heater_connected";
+    if(std::string(e.key)=="tank_volume")condition+=" and value_json.tank_volume_l is not none";
     if(e.command) {
         condition=std::string("value_json.")+(std::string(e.key)=="start"?"can_start":std::string(e.key)=="stop"?"can_stop":"can_settings");
         if(std::string(e.key)=="time" || std::string(e.key)=="p1_max") condition+=" and value_json.mode == 'P1'";
@@ -42,7 +47,12 @@ inline void build(int index, const char *deviceId, const char *deviceName, const
         else doc["value_template"]=std::string("{{ value_json.")+e.field+" }}";
     }
     if(e.unit) doc["unit_of_measurement"]=e.unit;
-    if(std::string(e.component)=="sensor" && e.unit) {doc["device_class"]=std::string(e.key)=="voltage"?"voltage":"temperature";doc["state_class"]="measurement";}
+    if(std::string(e.component)=="sensor" && e.unit) {
+        if(std::string(e.key)=="tank_distance")doc["device_class"]="distance";
+        else if(std::string(e.key)=="tank_volume")doc["device_class"]="volume";
+        else if(!isTank)doc["device_class"]=std::string(e.key)=="voltage"?"voltage":"temperature";
+        doc["state_class"]="measurement";
+    }
     if(e.command) {doc["command_topic"]=std::string(base)+"/control/"+e.command;doc["qos"]=0;doc["retain"]=false;}
     if(std::string(e.component)=="number") {doc["min"]=e.minimum;doc["max"]=e.maximum;doc["step"]=e.step;doc["mode"]="box";doc["optimistic"]=false;doc["command_template"]="{{ value | int }}";}
     if(std::string(e.component)=="select") {auto options=doc["options"].to<JsonArray>();options.add("P1");options.add("P2");options.add("P3");doc["optimistic"]=false;}

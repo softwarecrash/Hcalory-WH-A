@@ -86,6 +86,13 @@
         <div><dt>Return temperature</dt><dd id="return">Unavailable</dd></div>
       </dl>
     </section>
+    <section id="tank-panel" class="panel" aria-labelledby="tank-heading" hidden>
+      <h2 id="tank-heading">Fuel tank</h2><dl>
+        <div><dt>Tank level</dt><dd id="tank-level">Unavailable</dd></div>
+        <div><dt>Distance to surface</dt><dd id="tank-distance">Unavailable</dd></div>
+        <div id="tank-volume-card" hidden><dt>Estimated contents</dt><dd id="tank-volume">Unavailable</dd></div>
+      </dl><p id="tank-state" role="status"></p>
+    </section>
     <section class="panel" aria-labelledby="fault-heading">
       <h2 id="fault-heading">Diagnostics</h2>
       <dl>

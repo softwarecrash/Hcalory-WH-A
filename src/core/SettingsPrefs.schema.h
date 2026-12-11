@@ -29,6 +29,12 @@
   X(BOOL,   "mqtt", "jsonMode", mqttJson, false, 0, 1) \
   X(BOOL,   "mqtt", "HAEnabled", mqttHAEnabled, false, 0, 1) \
   X(STRING, "mqtt", "triggerTopic", mqttTriggerPath, "", 0, 0) \
+  X(BOOL,   "tank", "enabled", tankEnabled, false, 0, 1) \
+  X(INT32,  "tank", "trigPin", tankTrigPin, PIN_TANK_TRIG_DEFAULT, -1, 48) \
+  X(INT32,  "tank", "echoPin", tankEchoPin, PIN_TANK_ECHO_DEFAULT, -1, 48) \
+  X(FLOAT,  "tank", "emptyCm", tankEmptyCm, 40.0f, 2.0f, 400.0f) \
+  X(FLOAT,  "tank", "fullCm", tankFullCm, 5.0f, 2.0f, 400.0f) \
+  X(FLOAT,  "tank", "capacityL", tankCapacityL, 0.0f, 0.0f, 10000.0f) \
   X(INT32,  "device", "uartRx", heaterRxPin, PIN_HEATER_RX_DEFAULT, -1, 48) \
   X(INT32,  "device", "uartTx", heaterTxPin, PIN_HEATER_TX_DEFAULT, -1, 48) \
   X(INT32,  "device", "uartDir", heaterNslpPin, PIN_HEATER_NSLP_DEFAULT, -1, 48) \

@@ -137,24 +137,29 @@ void LocalDisplay::drawTank() {
     const auto value=status["tank_level_percent"];
     const String key=number(value," %",1)+number(status["tank_volume_l"]," L",1);if(slots[21]==key)return;slots[21]=key;
     lcd.fillRect(330,36,142,210,bg);
-    // Pressed-metal canister: integrated handle, angled cap and recessed ribs.
-    const int outline[][2]={{350,82},{367,50},{395,50},{405,61},{431,61},{455,83},{455,205},{449,215},{357,215},{350,205},{350,82}};
-    for(int i=1;i<11;++i)lcd.drawLine(outline[i-1][0],outline[i-1][1],outline[i][0],outline[i][1],fg);
-    lcd.drawRoundRect(370,57,28,14,3,fg);
-    lcd.drawLine(360,90,432,199,muted);lcd.drawLine(432,90,360,199,muted);
-    lcd.fillRect(359,109,76,80,bg);
-    lcd.fillRect(442,92,6,108,panelColor);
-    if(!value.isNull()){
-        const int height=lround(constrain(value.as<float>(),0.0f,100.0f)*1.08f);
-        if(height>0)lcd.fillRect(442,200-height,6,height,accent);
-    }
-    selectFont(1);lcd.setTextColor(muted,bg);lcd.setCursor(397-lcd.textWidth("Tank")/2,111);lcd.print("Tank");
-    selectFont(3);const String percent=value.isNull()?"-- %":String(value.as<float>(),0)+" %";
-    lcd.setTextColor(fg,bg);lcd.setCursor(397-lcd.textWidth(percent)/2,137);lcd.print(percent);
-    const String volume=number(status["tank_volume_l"]," L",1);selectFont(1);lcd.setTextColor(muted,bg);lcd.setCursor(397-lcd.textWidth(volume)/2,180);lcd.print(volume);
+    // Technical reservoir with a shallow top/right face and actual liquid level.
+    lcd.fillTriangle(346,82,358,70,456,70,panelColor);lcd.fillTriangle(346,82,456,70,444,82,panelColor);
+    lcd.fillTriangle(444,82,456,70,456,210,panelColor);lcd.fillTriangle(444,82,456,210,444,222,panelColor);
+    lcd.drawLine(346,82,358,70,fg);lcd.drawLine(358,70,456,70,fg);lcd.drawLine(456,70,456,210,fg);
+    lcd.drawLine(456,70,444,82,fg);lcd.drawLine(456,210,440,222,fg);
+    lcd.drawRoundRect(346,82,98,140,6,fg);lcd.drawEllipse(403,75,12,3,fg);
+    constexpr uint16_t fuel=0x2946;
+    const int height=value.isNull()?0:lround(constrain(value.as<float>(),0.0f,100.0f)*1.28f);
+    const int surface=216-height;
+    if(height>0){lcd.fillRect(350,surface,90,height,fuel);lcd.drawFastHLine(350,surface,7,accent);lcd.drawFastHLine(433,surface,7,accent);}
+    auto text=[&](const String &s,int y,int size,uint16_t color){
+        selectFont(size);const int x=395-lcd.textWidth(s)/2;
+        if(surface>88){lcd.setClipRect(350,88,90,surface-88);lcd.setTextColor(color,bg);lcd.setCursor(x,y);lcd.print(s);}
+        if(height>0){lcd.setClipRect(350,surface,90,height);lcd.setTextColor(color,fuel);lcd.setCursor(x,y);lcd.print(s);}
+        lcd.clearClipRect();
+    };
+    text("Tank",108,1,fg);
+    text(value.isNull()?String("-- %"):String(value.as<float>(),0)+" %",133,3,fg);
+    text(number(status["tank_volume_l"]," L",1),178,1,fg);
 }
 void LocalDisplay::drawHeater(bool connected) {
-    const String key=String(connected);if(slots[22]==key)return;slots[22]=key;
+    const bool flow=!status["flow_temperature_c"].isNull(),ret=!status["return_temperature_c"].isNull();
+    const String key=String(connected)+String(flow)+String(ret);if(slots[22]==key)return;slots[22]=key;
     slots[5]=slots[8]="\x01";
     lcd.fillRect(96,49,234,195,bg);
     const uint16_t outline=connected?fg:muted;
@@ -164,6 +169,10 @@ void LocalDisplay::drawHeater(bool connected) {
     lcd.endWrite();
     // Value callouts stay outside the original illustration.
     lcd.drawLine(276,199,276,215,accent);
+    lcd.drawLine(90,116,98,116,muted);lcd.drawLine(98,116,134,150,muted);lcd.fillCircle(134,150,2,fg);
+    lcd.drawLine(90,202,114,202,muted);lcd.drawLine(114,202,152,188,muted);lcd.fillCircle(152,188,2,fg);
+    if(flow){lcd.drawLine(160,49,160,56,muted);lcd.drawLine(160,56,183,72,muted);lcd.fillCircle(183,72,2,fg);}
+    if(ret){lcd.drawLine(268,49,268,57,muted);lcd.drawLine(268,57,226,80,muted);lcd.fillCircle(226,80,2,fg);}
 }
 void LocalDisplay::draw() {
     const bool connected=status["heater_connected"]|false,canEdit=status["can_settings"]|false;
@@ -172,10 +181,10 @@ void LocalDisplay::draw() {
         drawHeader(connected);
         label(0,12,40,84,24,connected?(status["heater_state"]|"Unknown"):"Offline");
         drawHeater(connected);
-        label(2,12,80,78,16,"Internal 1",1,muted);
-        label(4,12,100,78,24,number(status["sensor_byte7_fahrenheit_c"]," C",1));
-        label(6,12,152,78,16,"Internal 2",1,muted);
-        label(7,12,172,78,24,number(status["sensor_byte12_fahrenheit_c"]," C",1));
+        label(2,12,84,78,16,"Internal 1",1,muted);
+        label(4,12,104,78,24,number(status["sensor_byte7_fahrenheit_c"]," C",1));
+        label(6,12,170,78,16,"Internal 2",1,muted);
+        label(7,12,190,78,24,number(status["sensor_byte12_fahrenheit_c"]," C",1));
         label(5,272,218,56,24,number(status["exhaust_temperature_c"]," C"),2,accent);
         label(16,110,34,100,15,status["flow_temperature_c"].isNull()?String(""):"Flow "+number(status["flow_temperature_c"]," C",1),1);
         label(17,214,34,114,15,status["return_temperature_c"].isNull()?String(""):"Return "+number(status["return_temperature_c"]," C",1),1);

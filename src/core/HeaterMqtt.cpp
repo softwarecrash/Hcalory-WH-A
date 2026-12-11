@@ -1,4 +1,5 @@
 #include "HeaterMqtt.h"
+#include "TemperatureSensors.h"
 #include "heater/HeaterCommands.h"
 #include "core/LogSerial.h"
 #include <WiFi.h>
@@ -6,7 +7,8 @@
 #include "core/MqttCommand.h"
 
 using namespace WhAHA;
-void HeaterMqtt::begin(Settings &config, WhAHeater &adapter, TankSensor &tankSensor) {
+void HeaterMqtt::begin(Settings &config, WhAHeater &adapter, TankSensor &tankSensor,TemperatureSensors *external) {
+    temperatures=external;
     heater = &adapter; tank = &tankSensor;
     host = config.get.mqttHost(); username = config.get.mqttUser(); password = config.get.mqttPassword();
     base = config.get.mqttTopic(); base.trim();
@@ -127,6 +129,7 @@ void HeaterMqtt::loop(bool networkReady) {
     const auto lost=dropped.exchange(0);if(lost)LogSerial.printf("[MQTT] Dropped %lu oversized/invalid/overflow messages\n",static_cast<unsigned long>(lost));
     if(now-lastSample<1000)return;lastSample=now;
     JsonDocument status;heater->writeStatus(status);tank->writeStatus(status);
+    if(temperatures)temperatures->writeStatus(status);
     observe(power,status["power_command"],"power");observe(settingsCommand,status["settings_command"],"settings");
     JsonDocument stable;stable.set(status);stable.remove("heater_link");
     String state;serializeJson(stable,state);

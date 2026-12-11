@@ -6,10 +6,11 @@
 #include "core/SettingsPrefs.h"
 #include "heater/WhAHeater.h"
 #include "core/TankSensor.h"
+class TemperatureSensors;
 
 class HeaterMqtt {
 public:
-    void begin(Settings &settings, WhAHeater &heater, TankSensor &tank);
+    void begin(Settings &settings, WhAHeater &heater, TankSensor &tank,TemperatureSensors *temperatures=nullptr);
     void loop(bool networkReady);
     bool connected() const { return client.connected(); }
     bool configured() const { return enabled; }
@@ -19,6 +20,7 @@ private:
     espMqttClientAsync client;
     WhAHeater *heater = nullptr;
     TankSensor *tank = nullptr;
+    TemperatureSensors *temperatures = nullptr;
     QueueHandle_t incoming = nullptr;
     size_t assembled = 0;
     std::atomic<uint32_t> generation{0};

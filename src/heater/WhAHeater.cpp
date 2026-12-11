@@ -17,7 +17,13 @@ void WhAHeater::begin(int rx, int tx, int enable, const String &mode, uint32_t i
     if (enable >= 0) { pinMode(enable, OUTPUT); digitalWrite(enable, LOW); delay(2); }
     uart.setRxBufferSize(512);
     uart.begin(9600, SERIAL_8N1, rx, tx);
-    gpio_pullup_en(static_cast<gpio_num_t>(rx)); // external 3.3-V RXD pull-up still required
+#if defined(WH_A_BOARD_HOSYOND_4)
+    // GPIO35/39 are input-only and have no internal pull-up.
+    if (rx < 34) gpio_pullup_en(static_cast<gpio_num_t>(rx));
+#else
+    gpio_pullup_en(static_cast<gpio_num_t>(rx));
+#endif
+    // External 3.3-V RXD pull-up is still required.
     if (enable >= 0) { digitalWrite(enable, HIGH); delay(2); }
     startedAt = lastRx = millis();
     enabled = state.enabled = true;

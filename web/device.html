@@ -138,7 +138,7 @@
         const response = await fetch("/api/heater/config", {cache: "no-store"});
         if (!response.ok) throw new Error("Could not load heater connection.");
         const data = await response.json();
-        heaterPinOptions("heater-rx", data.allowedPins, data.rx, false);
+        heaterPinOptions("heater-rx", data.allowedRxPins || data.allowedPins, data.rx, false);
         heaterPinOptions("heater-tx", data.allowedPins, data.tx, false);
         heaterPinOptions("heater-nslp", data.allowedPins, data.nslp, true);
         document.getElementById("heater-mode").value = data.mode;

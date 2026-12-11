@@ -170,10 +170,12 @@ void WiFiManager::begin()
 
 void WiFiManager::loop()
 {
+    if (!_wifiEnabled) { if(WiFi.getMode()!=WIFI_OFF)WiFi.mode(WIFI_OFF); return; }
     if (_isApMode)
     {
         dnsServer.processNextRequest();
     }
+    if (_resumeWifi) { resumeWifi(); return; }
 
     static unsigned long lastCheck = 0;
     if ((millis() - lastCheck) < 10000UL)
@@ -212,23 +214,51 @@ void WiFiManager::loop()
         LogSerial.println(F("[Network] Lost STA connection, switching to AP"));
         _isApMode = startApMode();
     }
-    else if (connectToWifi())
+    else
     {
-        LogSerial.println(F("[Network] Reconnected to STA"));
-        dnsServer.stop();
-        WiFi.softAPdisconnect(true);
-        WiFi.mode(WIFI_STA);
-        _isApMode = false;
+        _resumeWifi=true;_resumeCandidate=-1;
     }
+}
+
+void WiFiManager::setWifiEnabled(bool enabled)
+{
+    if (_wifiEnabled==enabled) return;
+    _wifiEnabled=enabled;_resumeWifi=false;
+    if (!enabled) {
+        dnsServer.stop();MDNS.end();WiFi.setAutoReconnect(false);
+        WiFi.scanDelete();WiFi.softAPdisconnect(true);WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
+        _isApMode=false;
+        LogSerial.println(F("[Network] WiFi radio disabled locally"));
+    } else {
+        _resumeWifi=true;_resumeCandidate=-1;
+        LogSerial.println(F("[Network] WiFi radio enabled locally"));
+    }
+}
+
+void WiFiManager::resumeWifi()
+{
+    if(WiFi.status()==WL_CONNECTED){
+        _resumeWifi=false;
+        if(_isApMode){dnsServer.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);_isApMode=false;}
+        refreshMdns();return;
+    }
+    if(_resumeCandidate>=0&&millis()-_resumeAt<6000)return;
+    while(++_resumeCandidate<2){
+        if(startWifiCandidate(_resumeCandidate)){_resumeAt=millis();return;}
+    }
+    _resumeWifi=false;
+    if(!_isApMode){_isApMode=startApMode();refreshMdns();}
 }
 
 bool WiFiManager::getConnectionState() const
 {
-    return isEthActive() || WiFi.status() == WL_CONNECTED;
+    return isEthActive() || (_wifiEnabled && WiFi.status() == WL_CONNECTED);
 }
 
 void WiFiManager::reconfigure()
 {
+    if(!_wifiEnabled)return;
+    _resumeWifi=false;
     LogSerial.println(F("[Network] Reconfiguring network"));
     dnsServer.stop();
     WiFi.scanDelete();
@@ -254,6 +284,7 @@ void WiFiManager::reconfigure()
 void WiFiManager::refreshMdns()
 {
     MDNS.end();
+    if(!_wifiEnabled&&!isEthActive())return;
     if (MDNS.begin(networkHostName()))
     {
         MDNS.addService("http", "tcp", 80);
@@ -404,39 +435,19 @@ bool WiFiManager::initEthernet()
 #endif
 }
 
-bool WiFiManager::connectToWifi()
+bool WiFiManager::startWifiCandidate(int index)
 {
-    if (strlen(_settings.get.wifiSsid0()) == 0 && strlen(_settings.get.wifiSsid1()) == 0)
-    {
-        LogSerial.println(F("[Network] No SSIDs configured"));
-        return false;
-    }
-
+    if(!_wifiEnabled||index<0||index>1)return false;
+    const char *ssid=index?_settings.get.wifiSsid1():_settings.get.wifiSsid0();
+    const char *password=index?_settings.get.wifiPassword1():_settings.get.wifiPassword0();
+    const char *savedBssid=index?_settings.get.wifiBssid1():_settings.get.wifiBssid0();
+    if(!ssid||!ssid[0])return false;
     WiFi.persistent(false);
     WiFi.mode(_isApMode ? WIFI_AP_STA : WIFI_STA);
     WiFi.setHostname(networkHostName());
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
     WiFi.disconnect();
-
-    struct Candidate
-    {
-        const char *ssid;
-        const char *password;
-        const char *bssid;
-    };
-
-    const Candidate candidates[] = {
-        {_settings.get.wifiSsid0(), _settings.get.wifiPassword0(), _settings.get.wifiBssid0()},
-        {_settings.get.wifiSsid1(), _settings.get.wifiPassword1(), _settings.get.wifiBssid1()},
-    };
-
-    for (const Candidate &candidate : candidates)
-    {
-        if (!candidate.ssid || !candidate.ssid[0])
-        {
-            continue;
-        }
 
         IPAddress ip;
         IPAddress gw;
@@ -456,9 +467,9 @@ bool WiFiManager::connectToWifi()
 
         uint8_t bssid[6] = {};
         const bool bssidLockRequested = _settings.get.wifiBssidLock();
-        const bool lockBssid = bssidLockRequested && parseBssid(candidate.bssid, bssid);
+        const bool lockBssid = bssidLockRequested && parseBssid(savedBssid, bssid);
 
-        LogSerial.printf("[Network] Trying SSID: %s\n", candidate.ssid);
+        LogSerial.printf("[Network] Trying SSID: %s\n", ssid);
         if (bssidLockRequested && !lockBssid)
         {
             LogSerial.println(F("[Network] BSSID lock requested, but stored BSSID is missing/invalid. Falling back to strongest AP for the SSID."));
@@ -467,15 +478,23 @@ bool WiFiManager::connectToWifi()
         if (lockBssid)
         {
             WiFi.setScanMethod(WIFI_FAST_SCAN);
-            WiFi.begin(candidate.ssid, candidate.password, 0, bssid, true);
+            WiFi.begin(ssid, password, 0, bssid, true);
         }
         else
         {
             WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
             WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-            WiFi.begin(candidate.ssid, candidate.password);
+            WiFi.begin(ssid, password);
         }
 
+    return true;
+}
+
+bool WiFiManager::connectToWifi()
+{
+    if(!_wifiEnabled)return false;
+    for(int index=0;index<2;++index){
+        if(!startWifiCandidate(index))continue;
         for (int attempt = 0; attempt < 12; ++attempt)
         {
             if (WiFi.status() == WL_CONNECTED)
@@ -510,6 +529,7 @@ bool WiFiManager::applySavedNetworkConfig()
 
 bool WiFiManager::startApMode()
 {
+    if(!_wifiEnabled)return false;
     WiFi.persistent(false);
     // Initialize Wi-Fi before calling station disconnect on a clean first boot.
     if (!WiFi.mode(WIFI_AP_STA)) {

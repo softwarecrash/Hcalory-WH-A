@@ -9,6 +9,7 @@
 #include "www.h"
 #include <WiFi.h>
 #include <OneWire.h>
+#include "core/TemperatureSensors.h"
 #include <atomic>
 
 #include "core/SettingsPrefs.h"
@@ -19,6 +20,9 @@
 #include "core/HeaterMqtt.h"
 #include "core/TankSensor.h"
 #include "core/TankPins.h"
+#if defined(WH_A_HAS_DISPLAY)
+#include "display/LocalDisplay.h"
+#endif
 
 Settings _settings;
 
@@ -27,7 +31,11 @@ namespace
 AsyncWebServer _server(80);
 WhAHeater _heater;
 HeaterMqtt _mqtt;
+TemperatureSensors _temperatures;
 TankSensor _tank;
+#if defined(WH_A_HAS_DISPLAY)
+LocalDisplay _display;
+#endif
 GitHubOtaUpdater _otaUpdater("softwarecrash", "Hcalory-WH-A", FIRMWARE_VERSION, FIRMWARE_TARGET);
 std::atomic<uint32_t> g_restartAt{0};
 WiFiManager _wifiManager(_server);
@@ -156,19 +164,7 @@ namespace
 JsonDocument scanTemperatureSensors()
 {
     JsonDocument result;
-    JsonArray sensors = result["sensors"].to<JsonArray>();
-    OneWire bus(PIN_DS18B20);
-    uint8_t address[8];
-    while (bus.search(address))
-    {
-        if (address[0] != 0x28 || OneWire::crc8(address, 7) != address[7])
-            continue;
-
-        char rom[17];
-        for (size_t i = 0; i < sizeof(address); ++i)
-            snprintf(rom + i * 2, 3, "%02X", static_cast<unsigned>(address[i]));
-        sensors.add(String(rom));
-    }
+    _temperatures.writeDetected(result);
     return result;
 }
 
@@ -198,14 +194,25 @@ void setup()
     // HWCDC otherwise waits up to 20 x 100 ms when its host stops reading.
     Serial.setTxTimeoutMs(0);
 #endif
+#if defined(WH_A_BOARD_HOSYOND_4)
+    // Onboard amplifier is active-low; keep it and the RGB LEDs quiet.
+    for (int pin : {4, 5, 16, 17, 22}) { pinMode(pin, OUTPUT); digitalWrite(pin, HIGH); }
+#if !defined(WH_A_HAS_DISPLAY)
+    pinMode(PIN_DISPLAY_BL, OUTPUT); digitalWrite(PIN_DISPLAY_BL, LOW);
+#endif
+#endif
     _settings.begin();
     _heater.begin(_settings.get.heaterRxPin(), _settings.get.heaterTxPin(),
                   _settings.get.heaterNslpPin(), _settings.get.heaterBusMode(),
                   _settings.get.pollIntervalMs());
 
     _tank.begin(_settings);
+    _temperatures.begin(_settings.get.ds18b20Pin(),_settings.get.flowSensorRom(),_settings.get.returnSensorRom());
+#if defined(WH_A_HAS_DISPLAY)
+    _display.begin(_heater, _tank, _mqtt, _temperatures, _wifiManager);
+#endif
     _wifiManager.begin();
-    _mqtt.begin(_settings, _heater, _tank);
+    _mqtt.begin(_settings, _heater, _tank, &_temperatures);
     _otaUpdater.begin([] { return _wifiManager.getConnectionState() && !_wifiManager.isInApMode(); });
 
     _server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
@@ -306,6 +313,10 @@ void setup()
         for (int pin = 0; pin <= 39; ++pin)
             if (WhA::usablePin(pin) && (!_settings.get.tankEnabled() ||
                 (pin != _settings.get.tankTrigPin() && pin != _settings.get.tankEchoPin()))) allowed.add(pin);
+        JsonArray inputs = doc["allowedRxPins"].to<JsonArray>();
+        for (int pin=0;pin<=39;++pin)
+            if (WhA::inputPin(pin) && (!_settings.get.tankEnabled() ||
+                (pin!=_settings.get.tankTrigPin() && pin!=_settings.get.tankEchoPin()))) inputs.add(pin);
         JsonObject defaults = doc["defaults"].to<JsonObject>();
         defaults["rx"] = PIN_HEATER_RX_DEFAULT;
         defaults["tx"] = PIN_HEATER_TX_DEFAULT;
@@ -407,6 +418,7 @@ void setup()
         _settings.set.returnSensorRom(returnSensor);
         if (!_settings.save())
             return request->send(500, "text/plain", "Could not save sensor assignments.");
+        _temperatures.assignments(flow,returnSensor);
         request->send(200, "text/plain", "Sensor assignments saved.");
     });
 
@@ -478,6 +490,7 @@ void setup()
         status["ip"] = _wifiManager.ipAddress();
         _heater.writeStatus(status);
         _tank.writeStatus(status);
+        _temperatures.writeStatus(status);
         String json;
         serializeJson(status, json);
         request->send(200, "application/json", json);
@@ -529,6 +542,7 @@ void setup()
             return request->requestAuthentication();
         }
 
+        if(!_wifiManager.wifiEnabled())return request->send(503,"application/json","{\"networks\":[],\"error\":\"Wi-Fi disabled\"}");
         const bool force = request->hasParam("force");
         NetScanCache::startAsyncScanIfNeeded(force);
         NetScanCache::collectIfFinished();
@@ -787,6 +801,10 @@ void loop()
         ESP.restart();
     _heater.loop();
     _tank.loop();
+    _temperatures.loop();
+#if defined(WH_A_HAS_DISPLAY)
+    _display.loop();
+#endif
     static uint32_t lastDiagnostics = 0;
     if (now - lastDiagnostics >= 5000) {
         lastDiagnostics = now;

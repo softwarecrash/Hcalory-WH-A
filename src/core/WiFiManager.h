@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
+#include <atomic>
 
 class WiFiManager
 {
@@ -12,6 +13,8 @@ public:
     void loop();
     void reconfigure();
     void refreshMdns();
+    void setWifiEnabled(bool enabled);
+    bool wifiEnabled() const { return _wifiEnabled; }
 
     bool getConnectionState() const;
     bool isInApMode() const;
@@ -26,6 +29,12 @@ private:
     AsyncWebServer &_server;
     bool _isApMode;
     bool _ethActive;
+    std::atomic<bool> _wifiEnabled{true};
+    bool _resumeWifi=false;
+    int _resumeCandidate=-1;
+    uint32_t _resumeAt=0;
+    bool startWifiCandidate(int index);
+    void resumeWifi();
 
     bool connectToWifi();
     bool startApMode();

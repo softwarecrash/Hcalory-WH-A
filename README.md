@@ -2,13 +2,15 @@
 
 ESP32 project for monitoring and controlling a Hcalory WH-A heater. The web interface, Wi-Fi setup and MQTT architecture will follow [Solar2MQTT](https://github.com/softwarecrash/Solar2MQTT).
 
+Display variants: `pio run -e hosyond_4` includes the Hosyond/E32R40T display and touch UI; `pio run -e hosyond_4_headless` uses the same wiring without any display library. The existing ESP32/C3 environments also omit display code. See [Hosyond wiring and calibration](docs/HosyondDisplay.md).
+
 ## Project preparation
 
 Open [web/index.html](web/index.html) in a browser to try the interactive English dashboard in P1. The demo supports mode changes, P3 temperature entry and navigation to Settings. Append `?demo=p1`, `?demo=p2` or `?demo=p3` to see sample data. The P3 preview also shows how an unmapped fault is displayed.
 
 The [interface draft](docs/interface.md) describes the dashboard data, MQTT control and status topics, and the optional Home Assistant discovery setting.
 
-The ESP32 will read two DS18B20 sensors for flow and return temperature on a shared 1-Wire bus. Assign the sensors by their ROM addresses once installed. The display choice is deferred.
+The ESP32 reads two DS18B20 sensors for flow and return temperature on a shared 1-Wire bus. Assign the sensors by their ROM addresses once installed. Conversion is nonblocking, readings are CRC checked, and disconnected/unassigned readings are null. Measurements are shared by HTTP, MQTT and the optional local display.
 
 The ESP32 dashboard now uses live WH-A status through the TJA1020. Local file previews remain demonstrations. Status queries, known fault mappings and explicit start/stop requests are implemented; MQTT integration and program/temperature-setting writes remain pending.
 
@@ -34,7 +36,7 @@ The firmware page uses the Solar2MQTT GitHub updater and manual upload flow. The
 
 ## Device settings and backup
 
-Device Settings scans the DS18B20 bus on GPIO 21 for this board. Assign detected sensors to Flow and Return and save their ROM addresses to NVS. A saved sensor that is disconnected remains visible as not detected.
+Device Settings lists DS18B20 sensors on the configured bus pin (GPIO21 on the classic board). The bus inventory refreshes every ten seconds. Assign detected sensors to Flow and Return and save their ROM addresses to NVS; assignments take effect without restarting. A saved sensor that is disconnected remains visible as not detected. Use externally powered three-wire sensors and the shared data-line pull-up. Conversion runs asynchronously, so the 800ms conversion window does not block heater communication. Failed reads clear the corresponding measurement at the next acquisition cycle, approximately every two seconds.
 
 The MQTT topic prefix defaults to hcalory-wh-a. The Firmware Update page can download the stored configuration as JSON and restore it after confirmation. The backup includes network credentials and sensor assignments. Restore replaces stored settings and restarts the ESP32.
 

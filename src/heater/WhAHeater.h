@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include "WhAProtocol.h"
+#include "WhAPriming.h"
 
 class WhAHeater {
 public:
@@ -10,6 +11,7 @@ public:
     void writeStatus(JsonDocument &doc);
     const char *requestSettings(int program, int first, int second, uint32_t &id);
     const char *requestPower(bool on, uint32_t &id);
+    const char *requestPriming(bool on,uint32_t &id);
 private:
     HardwareSerial uart{WH_A_UART_NUM};
     WhA::Parser parser;
@@ -21,6 +23,7 @@ private:
         uint32_t displayAt = 0;
         WhA::PowerCommand power;
         WhA::SettingsCommand settings;
+        WhA::PrimingCommand priming;
     } state;
     portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
     bool enabled = false, passive = false, automatic = true, awaiting = false;
@@ -30,5 +33,8 @@ private:
     uint32_t lastSent = 0, displayAt = 0;
     uint8_t lastTx[20] = {}, expectedReply = 0xC0;
     bool haveTx = false, echoPending = false;
+    uint8_t rawRx[WhA::FrameSize] = {};
+    size_t rawRxSize = 0;
+    void logRawRx();
     void receive(const uint8_t *frame, uint32_t now);
 };

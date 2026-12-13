@@ -255,6 +255,7 @@ if (Object.hasOwn(modeNames, demoMode)) {
   field("temperature-cancel").addEventListener("click", () => temperatureDialog.close());
   field("temperature-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!field("temperature-form").reportValidity()) return;
     const value = temperatureInput.valueAsNumber;
     if (editingLimit === "p1max") {
       demo.p1_max_temperature_c = value; render(demo, true); temperatureDialog.close(); return;

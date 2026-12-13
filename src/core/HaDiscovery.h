@@ -1,6 +1,7 @@
 #pragma once
 #include <ArduinoJson.h>
 #include <string>
+#include "heater/HeaterLimits.h"
 namespace WhAHA {
 struct Entity { const char *component, *key, *name, *field, *unit, *command; int minimum, maximum, step; };
 const Entity entities[] = {
@@ -21,9 +22,9 @@ const Entity entities[] = {
     {"sensor","fault","Fault","fault",nullptr,nullptr,0,0,0},
     {"select","program","Program","mode",nullptr,"mode",0,0,0},
     {"number","time","P1 heating time","heating_time_minutes","min","time",10,90,10},
-    {"number","p1_max","P1 maximum temperature","p1_max_temperature_c","°C","p1_max",0,100,1},
-    {"number","minimum","P2/P3 minimum temperature","min_temperature_c","°C","min",0,100,1},
-    {"number","maximum","P2/P3 maximum temperature","max_temperature_c","°C","max",0,100,1},
+    {"number","p1_max","P1 maximum temperature","p1_max_temperature_c","°C","p1_max",WhA::MinTemperatureC,WhA::MaxTemperatureC,1},
+    {"number","minimum","P2/P3 minimum temperature","min_temperature_c","°C","min",WhA::MinTemperatureC,WhA::MaxTemperatureC,1},
+    {"number","maximum","P2/P3 maximum temperature","max_temperature_c","°C","max",WhA::MinTemperatureC,WhA::MaxTemperatureC,1},
     {"button","start","Start heater",nullptr,nullptr,"start",0,0,0},
     {"button","stop","Stop heater",nullptr,nullptr,"stop",0,0,0}
 };

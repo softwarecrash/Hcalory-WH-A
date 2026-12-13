@@ -21,6 +21,14 @@ int main() {
     assert(!WhA::validSettings(0,15,70));assert(!WhA::validSettings(0,100,70));
     assert(!WhA::validSettings(1,70,80));assert(!WhA::validSettings(2,101,50));
     assert(!WhA::validSettings(2,70,-1));
+    assert(WhA::validSettings(0,10,30));assert(WhA::validSettings(0,90,85));
+    assert(!WhA::validSettings(0,40,29));assert(!WhA::validSettings(0,40,86));
+    for(int program=1;program<=2;++program){
+        assert(WhA::validSettings(program,30,30));assert(WhA::validSettings(program,85,85));
+        assert(WhA::validSettings(program,85,30));
+        assert(!WhA::validSettings(program,85,29));assert(!WhA::validSettings(program,86,30));
+        assert(!WhA::validSettings(program,29,30));assert(!WhA::validSettings(program,85,86));
+    }
     WhA::SettingsCommand c;assert(c.queueSettings(2,70,50,100));c.expire(3100);
     assert(c.stage==WhA::PowerCommand::Expired);
     assert(c.queueSettings(2,70,50,3200));c.sent(3300,true);c.expire(4000);

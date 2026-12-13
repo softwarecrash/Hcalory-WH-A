@@ -17,7 +17,11 @@ int executeHeaterCommand(Heater &heater, JsonVariantConst body, JsonDocument &re
     uint32_t id = 0;
     const char *error = nullptr;
     const char *kind = "settings";
-    if (!strcmp(action, "set_power")) {
+    if (!strcmp(action,"set_priming")) {
+        const char *power=body["power"]|"";
+        if(strcmp(power,"on")&&strcmp(power,"off"))return reject(400,"Priming power must be on or off.");
+        kind="priming";error=heater.requestPriming(!strcmp(power,"on"),id);
+    } else if (!strcmp(action, "set_power")) {
         const char *power = body["power"] | "";
         if (strcmp(power, "on") && strcmp(power, "off")) return reject(400, "Power must be on or off.");
         const bool on = !strcmp(power, "on");
@@ -61,7 +65,7 @@ int executeHeaterCommand(Heater &heater, JsonVariantConst body, JsonDocument &re
             }
         }
         if (!WhA::validSettings(program, first, second))
-            return reject(400,"Time: 10-90 in steps of 10; temperatures: 0-100; min <= max.");
+            return reject(400,"Time: 10-90 in steps of 10; temperatures: 30-85 C; min <= max.");
         error = heater.requestSettings(program, first, second, id);
     }
     if (error) return reject(409,error);

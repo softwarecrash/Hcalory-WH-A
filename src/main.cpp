@@ -261,6 +261,7 @@ void setup()
     serveAsset("/controls.css", controls_css_gz_mime, controls_css_gz, controls_css_gz_len);
     serveAsset("/dashboard.js", dashboard_js_gz_mime, dashboard_js_gz, dashboard_js_gz_len);
     serveAsset("/device.html", device_html_gz_mime, device_html_gz, device_html_gz_len);
+    serveAsset("/priming.js", priming_js_gz_mime, priming_js_gz, priming_js_gz_len);
     serveAsset("/firmware.html", firmware_html_gz_mime, firmware_html_gz, firmware_html_gz_len);
     serveAsset("/index.html", index_html_gz_mime, index_html_gz, index_html_gz_len);
     serveAsset("/mqtt.html", mqtt_html_gz_mime, mqtt_html_gz, mqtt_html_gz_len);

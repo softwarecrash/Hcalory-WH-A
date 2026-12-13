@@ -5,6 +5,20 @@
 #include "HeaterPins.h"
 #include "core/LogSerial.h"
 
+namespace {
+void logFrame(const char *source,const uint8_t *frame,size_t length=WhA::FrameSize){
+    char hex[WhA::FrameSize*3];
+    for(size_t i=0;i<length;++i)
+        snprintf(hex+i*3,4,"%02X%s",frame[i],i+1==length?"":" ");
+    LogSerial.printf("WH-A %s %s\n",source,hex);
+}
+}
+
+void WhAHeater::logRawRx(){
+    if(!rawRxSize)return;
+    logFrame("BUS",rawRx,rawRxSize);rawRxSize=0;
+}
+
 void WhAHeater::begin(int rx, int tx, int enable, const String &mode, uint32_t interval) {
     rxPin = rx; txPin = tx; enablePin = enable;
     if (!WhA::validPins(rx, tx, enable)) {
@@ -38,6 +52,7 @@ void WhAHeater::receive(const uint8_t *f, uint32_t now) {
         // A busy loop may drain UART later than the previous 100 ms limit.
         const bool echo = haveTx && echoPending && now - lastSent < 700 && !memcmp(f, lastTx, 20);
         if (echo) echoPending = false;
+        logFrame(echo?"ECHO":"DISPLAY",f);
         if (!echo) {
             seenDisplay = true; displayAt = now;
             portENTER_CRITICAL(&mux);
@@ -46,29 +61,32 @@ void WhAHeater::receive(const uint8_t *f, uint32_t now) {
         }
         return;
     }
+    // Keep every valid reply visible, including commands not mapped yet.
+    logFrame("RX",f);
     // Only the observed status/settings replies carry the mapped payload.
-    if (f[1] != 0xC0 && f[1] != 0xB0 && f[1] != 0xB3 && f[1] != 0xA1 && f[1] != 0xA0) return;
+    if (f[1] != 0xC0 && f[1] != 0xD0 && f[1] != 0xD1 && f[1] != 0xB0 && f[1] != 0xB3 && f[1] != 0xA1 && f[1] != 0xA0) return;
     portENTER_CRITICAL(&mux);
     memcpy(state.frame, f, 20); state.receivedAt = now; state.haveFrame = true;
     ++state.received;
     state.power.observe(f, now);
     state.settings.observe(f, now);
+    state.priming.observe(f,now);
     portEXIT_CRITICAL(&mux);
     if (awaiting && f[1] == expectedReply) awaiting = false;
-    char hex[60];
-    for (size_t i = 0; i < 20; ++i) snprintf(hex + i * 3, 4, "%02X%s", f[i], i == 19 ? "" : " ");
-    LogSerial.printf("WH-A RX %s\n", hex);
 }
 
 void WhAHeater::loop() {
     if (!enabled) return;
     uint32_t now = millis();
+    if(rawRxSize&&now-lastByte>=8)logRawRx();
     if (now - lastByte > 50) parser.reset();
     uint8_t frame[20];
     while (uart.available()) {
         const int byte = uart.read();
         if (byte < 0) break;
         lastRx = lastByte = now = millis();
+        rawRx[rawRxSize++]=static_cast<uint8_t>(byte);
+        if(rawRxSize==sizeof(rawRx))logRawRx();
         if (parser.push(static_cast<uint8_t>(byte), frame)) receive(frame, now);
     }
     if (awaiting && now - lastSent >= 700) {
@@ -80,11 +98,17 @@ void WhAHeater::loop() {
     const bool displayOwnsBus = seenDisplay && now - displayAt < 2500;
     WhA::PowerCommand command;
     WhA::SettingsCommand settings;
+    WhA::PrimingCommand priming;
     bool fresh = false;
     uint8_t currentState = 0;
     portENTER_CRITICAL(&mux);
+    if(state.priming.stopping()&&state.power.stage==WhA::PowerCommand::Queued&&state.power.code==0xA0)state.power.changedAt=now;
     state.power.expire(now);
     state.settings.expire(now);
+    state.priming.tick(now,!passive&&!(automatic&&displayOwnsBus));
+    if(state.priming.wantsOn()&&state.haveFrame&&state.frame[3]!=0xF0&&state.frame[3]!=0xF4)
+        state.priming.stop(now,"heater_state_changed");
+    priming=state.priming;
     settings = state.settings;
     command = state.power;
     fresh = state.haveFrame && now - state.receivedAt < 5000;
@@ -93,7 +117,27 @@ void WhAHeater::loop() {
     const bool ready = !passive && !awaiting && now - startedAt >= 2500 &&
         now - lastRx >= 150 && digitalRead(rxPin) == HIGH &&
         !(automatic && displayOwnsBus);
-    if (ready && command.stage == WhA::PowerCommand::Queued) {
+    if(priming.busy()){
+        // D1 is the repeating service command; D0 ends the priming session.
+        const int code=priming.due(now);
+        if(ready&&code>=0){
+            bool claimed=false;
+            portENTER_CRITICAL(&mux);
+            if(state.priming.id==priming.id&&state.priming.due(now)==code){
+                const bool on=code==0xD1;
+                if(on&&(!fresh||(currentState!=0xF0&&currentState!=0xF4)))state.priming.stop(now,"fresh_priming_status_required");
+                else{state.priming.sent(now,on,true);claimed=true;}
+            }
+            portEXIT_CRITICAL(&mux);
+            if(claimed){
+                WhA::primingRequest(frame,code==0xD1);memcpy(lastTx,frame,20);haveTx=echoPending=true;
+                lastSent=now;expectedReply=code;
+                awaiting=uart.write(frame,sizeof(frame))==sizeof(frame);
+                logFrame(awaiting?"TX":"TX-INCOMPLETE",frame);
+                if(!awaiting){portENTER_CRITICAL(&mux);if(state.priming.id==priming.id)state.priming.sent(now,code==0xD1,false);portEXIT_CRITICAL(&mux);}
+            }
+        }
+    } else if (ready && command.stage == WhA::PowerCommand::Queued) {
         // Request may have aged or changed state since the web request arrived.
         const bool startAllowed = command.code != 0xA1 || (fresh && currentState == 0xF0);
         portENTER_CRITICAL(&mux);
@@ -111,6 +155,7 @@ void WhAHeater::loop() {
             lastSent = now; expectedReply = command.code;
             const size_t written = uart.write(frame, sizeof(frame));
             awaiting = written == sizeof(frame);
+            logFrame(awaiting?"TX":"TX-INCOMPLETE",frame);
             portENTER_CRITICAL(&mux);
             if (state.power.id == command.id) state.power.sent(now, awaiting);
             portEXIT_CRITICAL(&mux);
@@ -131,6 +176,7 @@ void WhAHeater::loop() {
             memcpy(lastTx, frame, 20); haveTx = echoPending = true;
             lastSent = now; expectedReply = 0xB0;
             awaiting = uart.write(frame, sizeof(frame)) == sizeof(frame);
+            logFrame(awaiting?"TX":"TX-INCOMPLETE",frame);
             portENTER_CRITICAL(&mux);
             if (state.settings.id == settings.id) state.settings.sent(now, awaiting);
             portEXIT_CRITICAL(&mux);
@@ -143,6 +189,7 @@ void WhAHeater::loop() {
         lastSent = now; expectedReply = 0xC0;
         const size_t written = uart.write(frame, sizeof(frame));
         awaiting = written == sizeof(frame);
+        logFrame(awaiting?"TX":"TX-INCOMPLETE",frame);
         portENTER_CRITICAL(&mux); if (awaiting) ++state.sent; portEXIT_CRITICAL(&mux);
         LogSerial.println("WH-A TX status request (C0)");
     }
@@ -158,12 +205,14 @@ const char *WhAHeater::requestPower(bool on, uint32_t &id) {
     if (!state.enabled || passive) error = "Heater bus is not configured for sending.";
     else if (automatic && state.seenDisplay && now - state.displayAt < 2500)
         error = "Original display is active. Disconnect it for ESP control.";
+    else if(on&&(state.priming.busy()||state.priming.possibleActive))error="Stop fuel priming before starting the heater.";
     else if (on && state.settings.pending()) error = "Settings command is pending.";
     else if (on && (!state.haveFrame || now - state.receivedAt >= 5000 || state.frame[3] != 0xF0))
         error = "Start requires a fresh idle status.";
     else if (!state.power.queue(on, now)) error = "A power command is already pending.";
     else {
         id = state.power.id;
+        if(!on&&(state.priming.busy()||state.priming.possibleActive||(state.haveFrame&&state.frame[3]==0xF4)))state.priming.stop(now,"heater_stop");
         if (!on && state.settings.pending()) state.settings.stage = WhA::PowerCommand::Expired;
     }
     portEXIT_CRITICAL(&mux);
@@ -171,18 +220,33 @@ const char *WhAHeater::requestPower(bool on, uint32_t &id) {
 }
 
 const char *WhAHeater::requestSettings(int program, int first, int second, uint32_t &id) {
-    if (!WhA::validSettings(program, first, second)) return "Invalid settings: time 10-90 in steps of 10; temperatures 0-100 C; min <= max.";
+    if (!WhA::validSettings(program, first, second)) return "Invalid settings: time 10-90 in steps of 10; temperatures 30-85 C; min <= max.";
     const uint32_t now = millis();
     const char *error = nullptr;
     portENTER_CRITICAL(&mux);
     if (!state.enabled || passive) error = "Heater bus is not configured for sending.";
     else if (automatic && state.seenDisplay && now - state.displayAt < 2500) error = "Original display is active. Disconnect it for ESP control.";
+    else if(state.priming.busy()||state.priming.possibleActive||(state.haveFrame&&state.frame[3]==0xF4))error="Stop fuel priming before changing settings.";
     else if (!state.haveFrame || now - state.receivedAt >= 5000) error = "Settings require a fresh heater status.";
     else if (state.power.pending() || state.settings.pending()) error = "Another command is pending.";
     else if (state.settings.queueSettings(program, first, second, now)) id = state.settings.id;
     else error = "Settings could not be queued.";
     portEXIT_CRITICAL(&mux);
     return error;
+}
+
+const char *WhAHeater::requestPriming(bool on,uint32_t &id){
+    const uint32_t now=millis();const char *error=nullptr;
+    portENTER_CRITICAL(&mux);
+    const bool fresh=state.haveFrame&&now-state.receivedAt<5000;
+    if(!state.enabled||passive)error="Heater bus is not configured for sending.";
+    else if(automatic&&state.seenDisplay&&now-state.displayAt<2500)error="Original display is active. Disconnect it for ESP control.";
+    else if(on&&(!fresh||state.frame[3]!=0xF0))error="Fuel priming requires a fresh idle status.";
+    else if(on&&(state.power.pending()||state.settings.pending()))error="Another command is pending.";
+    else if(!on&&!state.priming.busy()&&!state.priming.possibleActive&&!(fresh&&state.frame[3]==0xF4))error="Fuel priming is not active.";
+    else if(!state.priming.queue(on,now))error="A priming session is already active.";
+    else{id=state.priming.id;if(!on&&state.settings.pending())state.settings.stage=WhA::PowerCommand::Expired;}
+    portEXIT_CRITICAL(&mux);return error;
 }
 
 void WhAHeater::writeStatus(JsonDocument &doc) {
@@ -196,8 +260,16 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     WhA::writeRawTelemetry(doc,s.frame,connected);
     const bool displayActive = automatic && s.seenDisplay && millis() - s.displayAt < 2500;
     const bool canSend = s.enabled && !passive && !displayActive;
-    doc["can_start"] = canSend && connected && s.frame[3] == 0xF0 && !s.power.pending() && !s.settings.pending();
-    doc["can_settings"] = canSend && s.haveFrame && age < 5000 && !s.power.pending() && !s.settings.pending();
+    doc["can_start"] = canSend && connected && s.frame[3] == 0xF0 && !s.power.pending() && !s.settings.pending() && !s.priming.busy() && !s.priming.possibleActive;
+    doc["can_settings"] = canSend && s.haveFrame && age < 5000 && s.frame[3]!=0xF4 && !s.power.pending() && !s.settings.pending() && !s.priming.busy() && !s.priming.possibleActive;
+    doc["fuel_priming"]=nullptr;if(connected)doc["fuel_priming"]=s.frame[3]==0xF4;
+    doc["can_priming_on"]=canSend&&s.haveFrame&&age<5000&&s.frame[3]==0xF0&&!s.power.pending()&&!s.settings.pending()&&!s.priming.busy()&&!s.priming.possibleActive;
+    doc["can_priming_off"]=canSend&&(s.priming.busy()||s.priming.possibleActive||(connected&&s.frame[3]==0xF4));
+    JsonObject prime=doc["priming_command"].to<JsonObject>();
+    prime["id"]=s.priming.id;prime["result"]=s.priming.result();prime["requested_on"]=s.priming.wantsOn();
+    prime["owns_session"]=s.priming.busy();prime["reason"]=s.priming.reason;
+    prime["possible_active"]=s.priming.possibleActive;
+    prime["remaining_seconds"]=s.priming.remainingSeconds(millis());prime["limit_seconds"]=WhA::PrimingCommand::LimitMs/1000;
     JsonObject settings = doc["settings_command"].to<JsonObject>();
     settings["id"] = s.settings.id; settings["result"] = s.settings.result();
     settings["program"] = s.settings.program + 1;
@@ -241,7 +313,7 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     doc["exhaust_temperature_c"] = WhA::exhaustTemperatureC(f[14]);
     doc["exhaust_temperature_experimental"] = true;
     doc["state_raw"] = f[3];
-    doc["heater_state"] = f[3] == 0xF0 ? "Idle" : f[3] == 0xF2 ? "Starting" :
+    doc["heater_state"] = f[3] == 0xF0 ? "Idle" : f[3] == 0xF4 ? "Fuel priming" : f[3] == 0xF2 ? "Starting" :
                             WhA::faultMessage(f[3]) ? "Fault" : "Unknown";
     if (f[3] == 0xF0) doc["heater_running"] = false;
     if (f[4] <= 2) { char mode[3] = {'P', static_cast<char>('1' + f[4]), 0}; doc["mode"] = mode; }

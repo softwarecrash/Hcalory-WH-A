@@ -7,11 +7,20 @@
   <link rel="stylesheet" href="controls.css">
   <script src="backgroundCanvas.js" defer></script>
   <script src="tank.js" defer></script>
+  <script src="priming.js" defer></script>
 </head>
 <body class="settings">
   <canvas id="particleCanvas" aria-hidden="true"></canvas>
   <main>
     <h1>Device Settings</h1>
+    <section class="settings-fields" aria-label="Fuel priming">
+      <h2>Fuel priming</h2>
+      <p>Fill the fuel line with the heater off. Automatically stops after 2 minutes.</p>
+      <p id="priming-status" role="status">Loading heater status...</p>
+      <button id="priming-on" type="button" disabled>ON</button>
+      <button id="priming-off" type="button" disabled>OFF</button>
+      <p id="priming-result" role="status"></p>
+    </section>
     <section class="settings-fields" aria-label="Device Settings">
       <h2>Temperature sensors</h2>
       <form id="sensor-form">

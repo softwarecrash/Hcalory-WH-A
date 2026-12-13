@@ -46,7 +46,7 @@ Send non-retained messages to <prefix>/set. Optional request_id is echoed in com
 {"request_id":"stop-1","action":"set_power","power":"off"}
 ```
 
-set_mode uses the selected program's pair already read from the heater. Single-field edits preserve the companion value and target the active program. P2/P3 share limits. Explicit set_settings carries a complete pair. P1 time: 10-90 minutes, steps of 10. Application temperature input boundary: integer 0-100 C, minimum <= maximum; acceptance across the entire boundary is not a measured heater capability. HTTP and MQTT share validation and the same adapter queue/arbitration/readback.
+set_mode uses the selected program's pair already read from the heater. Single-field edits preserve the companion value and target the active program. P2/P3 share limits. Explicit set_settings carries a complete pair. P1 time: 10-90 minutes, steps of 10. Temperature settings: integer 30-85 C according to manual section 11.6, minimum <= maximum. This applies to P1 maximum and both shared P2/P3 limits, including Home Assistant number entities. HTTP and MQTT share validation and the same adapter queue/arbitration/readback.
 
 Retained and MQTT duplicate-flagged commands are ignored. Incoming payload is bounded to 512 bytes and queued across callbacks; queued commands older than five seconds or from an earlier connection are rejected. MQTT clean sessions prevent offline broker command backlogs. No control is replayed at boot or broker reconnect. Start requires confirmed=true and a fresh idle response; a HA start button press is an explicit confirmed command. Stop remains available when data is stale, takes priority and cancels pending settings. Sending is rejected in PASSIVE and in AUTO while an original display is detected. No automatic retries of heater writes.
 
@@ -78,3 +78,7 @@ Sources: [HA MQTT discovery](https://www.home-assistant.io/integrations/mqtt/), 
 ## Tank sensor extension
 
 HC-SR04 tank fields are included in /status. Discovery additionally exposes Tank level (%), Tank distance (cm), and optional estimated Tank contents (L), using tank availability independently of the heater. See [Tank sensor configuration](TankSensor.md). There are now 16 discovery entities in total. No MQTT tank calibration commands are implemented; calibration and GPIO changes use Device Settings and a saved restart.
+
+## Fuel priming service command
+
+The shared command dispatcher also accepts `{"action":"set_priming","power":"on"}` or `power:"off"` on the JSON command topic. These are service commands, not retained settings. `fuel_priming` is the observed state (null when stale); `can_priming_on`, `can_priming_off` and `priming_command` expose permissions, result, session ownership, possible-active uncertainty, reason and remaining seconds. ON refreshes D1 every second, with a 120-second software limit and D0 shutdown on errors. No session is persisted or replayed. Device Settings and LCD Settings offer controls; no new HA control entity is added. See communication/Auswertung_Fuel_Priming.md.

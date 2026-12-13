@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "heater/HeaterLimits.h"
 namespace LocalTouch {
 struct ButtonRepeat {
     bool captured=false,active=false,stepped=false;
@@ -17,7 +18,7 @@ struct ButtonRepeat {
     }
 };
 inline int adjustEditorValue(int value,int direction,bool time){
-    const int next=value+direction*(time?10:1),low=time?10:0,high=time?90:100;
+    const int next=value+direction*(time?10:1),low=time?10:WhA::MinTemperatureC,high=time?90:WhA::MaxTemperatureC;
     return next<low?low:next>high?high:next;
 }
 }

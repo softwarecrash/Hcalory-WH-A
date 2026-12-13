@@ -77,3 +77,11 @@ Geblaese, Dosierpumpe und Umwaelzpumpe sind noch keinem Byte oder Bit zugeordnet
 Die fuenf offenen Bytes 2, 11, 13, 15, 17 und das Status-/Fehlerbyte 3 sind parallel als raw_byte_N und mit Binaerdarstellung verfuegbar. raw_telemetry.bytes enthaelt alle 20 Bytes, observed_fields die Dezimalwerte und Bitmuster. raw_telemetry.words liefert 13/14 und 14/15 jeweils Big und Little Endian als einheitenlose Rohwoerter; das legt keine Interpretation fest. Byte- und Bitpositionen sind nullbasiert; die Zeichenfolge der Bits steht von Bit 7 links bis Bit 0 rechts.
 
 Auf dem lokalen Display stehen diese Daten unter Settings > Live data > Outputs, im Webinterface unter Blower and pumps / Unassigned telegram fields. MQTT publiziert sie im normalen Status und HA bekommt sechs Diagnose-Sensoren fuer die beobachteten Bytes. Damit koennen Zustandswechsel auch ohne Blick auf die Originalbedieneinheit aufgezeichnet und verglichen werden. Unbekannte Aktuatorwerte bleiben Unassigned/null statt Aus oder 0 Prozent. Bei veralteten Heizungsdaten werden die aktuellen Rohwerte null; der letzte Rahmen mit Alter bleibt in heater_link erhalten. Es gibt keine neuen Aktuator-Schreibbefehle.
+
+## Temperatureingaben laut Handbuch (13.12.2026)
+
+P1-Maximum sowie P2/P3-Minimum und -Maximum sind auf 30-85 C begrenzt (Handbuch 11.6). HTTP/MQTT, HA-Discovery, Webeditor und Display verwenden diesen Bereich. Messwerte und bereits ausgelesene Einstellungen werden nicht beschnitten oder automatisch zurueckgeschrieben. P1-Zeit bleibt 10-90 Minuten in 10er-Schritten.
+
+## Fuel priming (13.12.2026)
+
+D0/D1 are now recognised status replies. Repeated FA D1 selects the original display P mode with reply state F4; repeating FA D0 returns to F0. Fuel priming ON/OFF is implemented in Device Settings and LCD Settings using the shared command dispatcher and a bounded volatile session. Details, exact frames and limits: Auswertung_Fuel_Priming.md. B3 remains unresolved and is not the priming toggle.

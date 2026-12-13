@@ -13,10 +13,10 @@ namespace {
 constexpr uint16_t bg=0x10C4,fg=0xE75E,accent=0x4BF3,panelColor=0x1947,muted=0x95D8;
 constexpr uint16_t border=0x2A0A,caption=0xADD9,wire=0x536F,fuelColor=0xDD8B,waterColor=0x657A;
 constexpr uint16_t good=0x5EAC,error=0xFB2C;
-constexpr Rect programButton{12,52,220,32}, lowButton{240,52,110,32}, highButton{358,52,110,32};
+constexpr Rect programButton{12,44,220,32}, lowButton{240,44,110,32}, highButton{358,44,110,32};
 constexpr Rect powerButton{12,280,456,32}, backButton{12,280,456,32}, applyButton{12,240,456,32};
 constexpr Rect minusButton{20,134,90,32},plusButton{370,134,90,32},gearButton{426,0,48,32};
-constexpr Rect dataButton{12,100,456,32},wifiButton{12,148,456,32},calButton{12,196,456,32};
+constexpr Rect dataButton{12,86,456,32},primingButton{12,128,456,32},wifiButton{12,170,456,32},calButton{12,212,456,32};
 constexpr LocalTouch::Point targets[4]={{24,60},{456,60},{24,280},{240,170}};
 String number(JsonVariantConst value,const char *suffix,int digits=0){return value.isNull()?String("--"):String(value.as<double>(),digits)+suffix;}
 String programName(const String &mode){return mode=="P1"?"P1 - Normal":mode=="P2"?"P2 - Cycle":mode=="P3"?"P3 - Constant temperature":"Program --";}
@@ -77,12 +77,14 @@ void LocalDisplay::button(int slot,Rect r,const String &text,bool enabled,bool s
     lcd.setCursor(r.x+(r.w-lcd.textWidth(text))/2,r.y+(r.h-lcd.fontHeight())/2);lcd.print(text);
 }
 void LocalDisplay::changePage(Page next) {
+    if(primingLocked()&&next!=SettingsPage)return;
     repeat.reset();
     page=next;for(auto &slot:slots)slot="\x01";lcd.fillScreen(bg);
     lcd.drawFastHLine(0,32,480,accent);
     lastStatus=0;
 }
 void LocalDisplay::calibrate() {
+    if(primingLocked())return;
     repeat.reset();
     calibrating=true;pressed=false;sampleCount=0;calibrationStep=0;sumX=sumY=0;
     lcd.fillScreen(bg);selectFont(2);lcd.setTextColor(fg,bg);lcd.setCursor(12,10);lcd.print("Touch calibration");
@@ -222,14 +224,22 @@ void LocalDisplay::draw() {
         const bool stop=!connected||status["state_raw"].as<int>()!=0xF0;
         button(11,powerButton,stop?(connected?"Stop heater":"Send STOP (status unknown)"):"Start heater",status[stop?"can_stop":"can_start"]|false);
     }else if(page==SettingsPage){
+        const bool locked=primingLocked();
         label(0,12,2,456,28,"Settings");
-        button(8,programButton,programName(mode),canEdit);
-        button(9,lowButton,mode=="P1"?"Time "+number(status["heating_time_minutes"],"m"):"Min "+number(status["min_temperature_c"],"C"),canEdit);
-        button(10,highButton,"Max "+number(mode=="P1"?status["p1_max_temperature_c"]:status["max_temperature_c"],"C"),canEdit);
-        button(14,dataButton,"Live data");
-        button(15,wifiButton,network->wifiEnabled()?"Turn Wi-Fi off":"Turn Wi-Fi on");
-        button(1,calButton,"Calibrate touch");button(16,backButton,"Back");
-        label(12,12,240,456,24,message,1,accent);
+        button(8,programButton,programName(mode),canEdit&&!locked);
+        button(9,lowButton,mode=="P1"?"Time "+number(status["heating_time_minutes"],"m"):"Min "+number(status["min_temperature_c"],"C"),canEdit&&!locked);
+        button(10,highButton,"Max "+number(mode=="P1"?status["p1_max_temperature_c"]:status["max_temperature_c"],"C"),canEdit&&!locked);
+        button(14,dataButton,"Live data",!locked);
+        const bool primeOff=locked||(status["fuel_priming"]|false)||(status["priming_command"]["owns_session"]|false)||(status["priming_command"]["possible_active"]|false);
+        String primeText=primeOff?"Stop fuel priming":"Start fuel priming (2 min)";
+        if((status["priming_command"]["owns_session"]|false)&&(status["priming_command"]["requested_on"]|false)){
+            char remaining[12];LocalTouch::primingCountdown(remaining,sizeof(remaining),status["priming_command"]["remaining_seconds"]|0U);
+            primeText="Stop fuel priming ("+String(remaining)+")";
+        }else if(String(status["priming_command"]["result"]|"")=="stopping")primeText="Stopping fuel priming...";
+        button(17,primingButton,primeText,status[primeOff?"can_priming_off":"can_priming_on"]|false);
+        button(15,wifiButton,network->wifiEnabled()?"Turn Wi-Fi off":"Turn Wi-Fi on",!locked);
+        button(1,calButton,"Calibrate touch",!locked);button(16,backButton,"Back",!locked);
+        label(12,12,250,456,18,message.length()?message:locked?"Stop fuel priming to leave Settings":"",1,accent);
     }else if(page==Details){
         drawDetails();
     }else if(page==Program){
@@ -257,6 +267,7 @@ void LocalDisplay::drawEditedValue(){
     lcd.setCursor(122+(236-lcd.textWidth(value))/2,128+(44-lcd.fontHeight())/2);lcd.print(value);
 }
 int LocalDisplay::repeatDirection(int x,int y) const{
+    if(primingLocked())return 0;
     if(!(page==Time||page==P1Max||page==Minimum||page==Maximum)||!(status["can_settings"]|false))return 0;
     return minusButton.contains(x,y)?-1:plusButton.contains(x,y)?1:0;
 }
@@ -334,7 +345,9 @@ void LocalDisplay::drawDetails() {
 bool LocalDisplay::command(JsonDocument &request) {
     JsonDocument result;executeHeaterCommand(*heater,request.as<JsonVariantConst>(),result);
     if(result["accepted"].as<bool>()){
-        commandId=result["id"];commandKind=result["kind"].as<String>();lastResult="queued";message="Command queued; waiting for heater";return true;
+        commandId=result["id"];commandKind=result["kind"].as<String>();
+        if(commandKind=="priming"&&String(request["power"]|"")=="on")primingView.start(commandId);
+        lastResult="queued";message="Command queued; waiting for heater";return true;
     }
     message=result["message"]|"Command rejected";return false;
 }
@@ -350,6 +363,12 @@ void LocalDisplay::touchTap(int x,int y) {
             }else if(!stop&&(status["can_start"]|false)){message="";changePage(Start);}
         }
     }else if(page==SettingsPage){
+        if(primingButton.contains(x,y)){
+            const bool off=primingLocked()||(status["fuel_priming"]|false)||(status["priming_command"]["owns_session"]|false)||(status["priming_command"]["possible_active"]|false);
+            if(status[off?"can_priming_off":"can_priming_on"]|false){JsonDocument request;request["action"]="set_priming";request["power"]=off?"off":"on";command(request);}
+            return;
+        }
+        if(primingLocked())return;
         if(backButton.contains(x,y)){message="";changePage(Home);return;}
         if(dataButton.contains(x,y)){detailTab=0;changePage(Details);return;}
         if(calButton.contains(x,y)){calibrate();return;}
@@ -408,8 +427,12 @@ void LocalDisplay::loop() {
     if(now-lastStatus>=250||lastStatus==0){
         lastStatus=now;status.clear();heater->writeStatus(status);tank->writeStatus(status);
         temperatures->writeStatus(status);
+        const auto prime=status["priming_command"];
+        const bool knownOff=(status["heater_connected"]|false)&&!status["fuel_priming"].isNull()&&!status["fuel_priming"].as<bool>();
+        primingView.update(status["fuel_priming"]|false,prime["owns_session"]|false,prime["possible_active"]|false,knownOff,prime["id"]|0U);
+        if(primingLocked()&&page!=SettingsPage)changePage(SettingsPage);
         if(commandId){
-            JsonVariantConst actual=status[commandKind=="power"?"power_command":"settings_command"];
+            JsonVariantConst actual=status[commandKind=="power"?"power_command":commandKind=="priming"?"priming_command":"settings_command"];
             const String result=actual["id"].as<uint32_t>()==commandId?String(actual["result"]|""):String("superseded");
             if(result!=lastResult){lastResult=result;message=String("Heater command: ")+result;}
         }

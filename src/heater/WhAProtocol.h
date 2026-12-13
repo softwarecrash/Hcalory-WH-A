@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "HeaterLimits.h"
 namespace WhA {
 constexpr size_t FrameSize = 20;
 // Empirical byte-14 curve from soldering-iron references, not sensor calibration.
@@ -70,8 +71,8 @@ struct PowerCommand {
 // Observed B0 settings packet. Byte 6 is preserved as the captured constant 05.
 inline bool validSettings(int program, int first, int second) {
     if (program < 0 || program > 2) return false;
-    if (program == 0) return first >= 10 && first <= 90 && first % 10 == 0 && second >= 0 && second <= 100;
-    return first >= 0 && first <= 100 && second >= 0 && second <= first;
+    if (program == 0) return first >= 10 && first <= 90 && first % 10 == 0 && validTemperatureSetting(second);
+    return validTemperatureSetting(first) && validTemperatureSetting(second) && second <= first;
 }
 inline void settingsRequest(uint8_t *p, uint8_t program, uint8_t first, uint8_t second) {
     memset(p, 0, FrameSize);

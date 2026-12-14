@@ -49,6 +49,7 @@ void LocalDisplay::begin(WhAHeater &adapter,TankSensor &sensor,const HeaterMqtt 
     if(!fontsReady)LogSerial.println("[Display] Noto font allocation failed; using fallback");
     selectFont(2);
     lcd.setTextWrap(false);digitalWrite(PIN_DISPLAY_BL,HIGH);pinMode(0,INPUT_PULLUP);
+    displayIdle.begin(millis());
     Preferences prefs;
     bool loaded=false;
     if(prefs.begin("lcdtouch",false)){
@@ -409,7 +410,21 @@ void LocalDisplay::loop() {
     else{bootAt=0;bootHandled=false;}
     if(now-lastTouch>=20){
         lastTouch=now;uint16_t rx=0,ry=0;const bool down=lcd.getTouchRaw(&rx,&ry);
-        if(calibrating)calibrationSample(down,rx,ry,now);
+        const bool active=LocalTouch::DisplayIdle::heaterActive(status["heater_connected"]|false,status["state_raw"]|-1);
+        const bool wasLit=displayIdle.lit;
+        const bool wakeOnly=displayIdle.update(now,down,active);
+        if(wasLit!=displayIdle.lit)digitalWrite(PIN_DISPLAY_BL,displayIdle.lit?HIGH:LOW);
+        const uint8_t color=LocalTouch::statusLed(displayIdle.lit,status["heater_connected"]|false,
+            status["state_raw"]|-1,network->wifiEnabled()&&WiFi.status()==WL_CONNECTED,
+            mqtt&&mqtt->configured(),mqtt&&mqtt->connected(),now);
+        if(color!=ledColor){
+            ledColor=color;
+            digitalWrite(22,(color&4)?LOW:HIGH);
+            digitalWrite(16,(color&2)?LOW:HIGH);
+            digitalWrite(17,(color&1)?LOW:HIGH);
+        }
+        if(wakeOnly){pressed=false;repeat.reset();}
+        else if(calibrating)calibrationSample(down,rx,ry,now);
         else{
             const auto mapped=transform.map({static_cast<float>(rx),static_cast<float>(ry)});
             if(down){lastX=lround(mapped.x);lastY=lround(mapped.y);}

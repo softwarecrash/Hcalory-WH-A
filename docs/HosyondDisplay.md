@@ -27,7 +27,11 @@ GPIO35/39 are allowed for input, never output. Heater and tank settings reject p
 
 ## Local UI and touch
 
-The 480x320 landscape UI draws text and geometric shapes directly, with a small antialiased settings icon. No LVGL, sprite or full-screen RAM framebuffer. Values/buttons redraw when changed; full clears occur on page transitions. The E32R40T power/gamma register values are applied after panel initialization. Audio and RGB LEDs are kept off.
+The backlight switches off after 60 seconds without touch while the heater is idle, reporting a known fault, or unreachable. A touch wakes the screen and is consumed through release, so it cannot also press a control. Connected active states (including startup, priming and unclassified operating/afterrun states) keep the screen on and wake it automatically. Heating communication, sensor sampling and touch detection continue with the backlight off.
+
+The 480x320 landscape UI draws text and geometric shapes directly, with a small antialiased settings icon. No LVGL, sprite or full-screen RAM framebuffer. Values/buttons redraw when changed; full clears occur on page transitions. The E32R40T power/gamma register values are applied after panel initialization. Audio is kept off.
+
+The rear RGB LED follows this priority: backlight off = LED off; heater fault = red; heater unreachable = blinking red; Wi-Fi disconnected/disabled = blue; configured MQTT disconnected = yellow; active heater = magenta; idle = green. MQTT disabled by configuration does not count as a fault. Active includes startup, priming and unknown non-idle operating states. The LED uses active-low GPIO22 red, GPIO16 green and GPIO17 blue, per the [LCDWIKI specification](https://www.lcdwiki.com/res/E32R40T/E32R40T_E32N40T_Specification_V1.0.pdf). It is only enabled in the display firmware; the headless variant keeps the LEDs off.
 
 Text uses antialiased Noto Sans at 12, 18 and 28 pixels, with printable ASCII subsets embedded as VLW data only in the display environment. Text fitting and button centering use actual glyph widths. Three font metric tables are loaded once at startup (about 2.5 KiB total), with no allocation on redraw. Source font and SIL OFL license are in assets/fonts; regenerate the checked-in header using tools/generate_display_fonts.py with Pillow 12.1.0. Firmware builds do not need Pillow or a font download.
 

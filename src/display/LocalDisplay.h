@@ -3,6 +3,8 @@
 #include "TouchModel.h"
 #include "ButtonRepeat.h"
 #include "PrimingView.h"
+#include "DisplayIdle.h"
+#include "StatusLed.h"
 #include "heater/WhAHeater.h"
 #include "core/TankSensor.h"
 #include "core/HeaterMqtt.h"
@@ -37,6 +39,8 @@ private:
     int downX=0,downY=0,lastX=0,lastY=0;
     LocalTouch::ButtonRepeat repeat;
     LocalTouch::PrimingView primingView;
+    LocalTouch::DisplayIdle displayIdle;
+    uint8_t ledColor=255;
     bool primingLocked()const{return primingView.locked;}
     int repeatDirection(int x,int y) const;
     void adjustEdited(int direction);

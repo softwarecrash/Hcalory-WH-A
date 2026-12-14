@@ -43,6 +43,10 @@ Follow the [TJA1020 wiring guide](docs/communication/TJA1020.md). Module header 
 
 Only `hosyond_4` includes the display library, fonts and touch interface. Physical display and touch verification is still pending. See [display setup](docs/HosyondDisplay.md).
 
+When the heater is off or unreachable, the screen backlight turns off after 60 seconds without touch. Touch once to wake it without pressing a control. Active heater states keep the display on and wake it automatically.
+
+The rear RGB LED indicates status: red = heater fault, blinking red = heater unreachable, blue = Wi-Fi disconnected, yellow = configured MQTT disconnected, magenta = heater active, green = idle. Fault / connection warnings take priority. An unconfigured MQTT broker causes no warning. The LED turns off with the screen.
+
 ### Default external pins
 
 | Connection | Wemos D1 Mini32 | ESP32-C3 SuperMini | Hosyond, both variants |

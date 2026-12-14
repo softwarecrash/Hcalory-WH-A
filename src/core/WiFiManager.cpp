@@ -171,6 +171,27 @@ void WiFiManager::begin()
 void WiFiManager::loop()
 {
     if (!_wifiEnabled) { if(WiFi.getMode()!=WIFI_OFF)WiFi.mode(WIFI_OFF); return; }
+#if defined(WH_A_HAS_DISPLAY)
+    if(_displayScan&&millis()-_displayScanAt<16000){if(_isApMode)dnsServer.processNextRequest();return;}
+    _displayScan=false;
+    if(_localJoining){
+        if(_isApMode)dnsServer.processNextRequest();
+        if(WiFi.status()==WL_CONNECTED&&WiFi.SSID()==_localSsid){
+            WiFi.setAutoReconnect(true);
+            _settings.set.wifiSsid0(_localSsid);_settings.set.wifiPassword0(_localPassword);
+            _settings.set.wifiBssid0("");_settings.set.wifiBssidLock(false);
+            const bool saved=_settings.save();
+            _localPassword="";_localJoining=false;
+            _localResult=saved?"Connected and saved":"Connected; settings could not be saved";
+            LogSerial.println(saved?"[Network] Display Wi-Fi credentials saved":"[Network] Display Wi-Fi settings save failed");
+            _resumeWifi=true;_resumeCandidate=-1;
+        }else if(millis()-_localStarted>=20000){
+            _localPassword="";_localJoining=false;_localResult="Connection failed; previous settings kept";
+            WiFi.disconnect(false,false);_resumeWifi=true;_resumeCandidate=-1;
+        }
+        return;
+    }
+#endif
     if (_isApMode)
     {
         dnsServer.processNextRequest();
@@ -225,6 +246,9 @@ void WiFiManager::setWifiEnabled(bool enabled)
     if (_wifiEnabled==enabled) return;
     _wifiEnabled=enabled;_resumeWifi=false;
     if (!enabled) {
+#if defined(WH_A_HAS_DISPLAY)
+        _localJoining=false;_localPassword="";_localResult="Wi-Fi disabled";_displayScan=false;
+#endif
         dnsServer.stop();MDNS.end();WiFi.setAutoReconnect(false);
         WiFi.scanDelete();WiFi.softAPdisconnect(true);WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
         _isApMode=false;
@@ -234,6 +258,18 @@ void WiFiManager::setWifiEnabled(bool enabled)
         LogSerial.println(F("[Network] WiFi radio enabled locally"));
     }
 }
+
+#if defined(WH_A_HAS_DISPLAY)
+bool WiFiManager::connectFromDisplay(const String &ssid,const String &password){
+    if(_localJoining||ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8))return false;
+    _wifiEnabled=true;_resumeWifi=false;_localSsid=ssid;_localPassword=password;
+    WiFi.persistent(false);WiFi.mode(_isApMode?WIFI_AP_STA:WIFI_STA);
+    WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);
+    WiFi.begin(ssid.c_str(),password.c_str());
+    _localJoining=true;_localStarted=millis();_localResult="Connecting...";
+    return true;
+}
+#endif
 
 void WiFiManager::resumeWifi()
 {

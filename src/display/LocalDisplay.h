@@ -15,7 +15,15 @@ public:
     void begin(WhAHeater &heater,TankSensor &tank,const HeaterMqtt &mqtt,TemperatureSensors &temperatures,WiFiManager &network);
     void loop();
 private:
-    enum Page {Home,Program,Time,P1Max,Minimum,Maximum,Start,Details,SettingsPage};
+    enum Page {Home,Program,Time,P1Max,Minimum,Maximum,Start,Details,SettingsPage,WifiList,WifiPassword};
+    void startWifiScan();
+    void drawWifi();
+    void wifiTap(int x,int y);
+    JsonDocument wifiNetworks;
+    String wifiSsid,wifiPassword,wifiScanJson;
+    bool wifiUpper=false,wifiSymbols=false,wifiShow=true,wifiJoining=false,wifiScanning=false;
+    int wifiOffset=0;
+    uint32_t wifiScanStarted=0;
     int detailTab=0;
     void drawDetails();
     HosyondPanel lcd;

@@ -8,6 +8,7 @@
 #include "core/LogSerial.h"
 #include <Preferences.h>
 #include <WiFi.h>
+#include "WifiScan.h"
 using LocalTouch::Rect;
 namespace {
 constexpr uint16_t bg=0x10C4,fg=0xE75E,accent=0x4BF3,panelColor=0x1947,muted=0x95D8;
@@ -79,6 +80,8 @@ void LocalDisplay::button(int slot,Rect r,const String &text,bool enabled,bool s
 }
 void LocalDisplay::changePage(Page next) {
     if(primingLocked()&&next!=SettingsPage)return;
+    if(page==WifiPassword&&next!=WifiPassword)wifiPassword="";
+    if(page==WifiList&&next!=WifiList)network->holdDisplayScan(false);
     repeat.reset();
     page=next;for(auto &slot:slots)slot="\x01";lcd.fillScreen(bg);
     lcd.drawFastHLine(0,32,480,accent);
@@ -194,6 +197,7 @@ void LocalDisplay::drawHeater(bool connected) {
 }
 
 void LocalDisplay::draw() {
+    if(page==WifiList||page==WifiPassword){drawWifi();return;}
     const bool connected=status["heater_connected"]|false,canEdit=status["can_settings"]|false;
     const String mode=status["mode"]|"--";
     if(page==Home){
@@ -353,9 +357,11 @@ bool LocalDisplay::command(JsonDocument &request) {
     message=result["message"]|"Command rejected";return false;
 }
 void LocalDisplay::touchTap(int x,int y) {
+    if(page==WifiList||page==WifiPassword){wifiTap(x,y);return;}
     const bool canEdit=status["can_settings"]|false;
     const String mode=status["mode"]|"";
     if(page==Home){
+        if(Rect{0,0,44,32}.contains(x,y)){if(!primingLocked())startWifiScan();return;}
         if(gearButton.contains(x,y)){message="";changePage(SettingsPage);return;}
         if(powerButton.contains(x,y)){
             const bool stop=!(status["heater_connected"]|false)||status["state_raw"].as<int>()!=0xF0;

@@ -158,6 +158,11 @@ const String &json()
 } // namespace NetScanCache
 }
 
+#if defined(WH_A_HAS_DISPLAY)
+void displayWifiScanStart(){NetScanCache::startAsyncScanIfNeeded(true);}
+String displayWifiScanResults(){NetScanCache::collectIfFinished();return NetScanCache::json();}
+#endif
+
 
 namespace
 {

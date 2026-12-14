@@ -2,8 +2,6 @@
 
 Monitor and control a **Hcalory WH-A diesel water heater** with an ESP32. Use your browser, MQTT / Home Assistant, or an optional local touchscreen.
 
-The web interface and network setup are based on [Solar2MQTT](https://github.com/softwarecrash/Solar2MQTT).
-
 ## Features
 
 - Live heater status, supply voltage and fault codes.
@@ -51,12 +49,12 @@ The rear RGB LED indicates status: red = heater fault, blinking red = heater unr
 
 | Connection | Wemos D1 Mini32 | ESP32-C3 SuperMini | Hosyond, both variants |
 |---|---:|---:|---:|
-| ESP RX, from TJA RXD | 16 | 4 | 35 |
-| ESP TX, to TJA TXD | 17 | 5 | 21 |
+| ESP RX, from TJA RXD | 16 | 4 | 32 |
+| ESP TX, to TJA TXD | 17 | 5 | 25 |
 | TJA NSLP / SLP enable | 22 | External enable | External enable |
-| DS18B20 data bus | 21 | 3 | 32 |
-| HC-SR04 TRIG | 25 | 6 | 25 |
-| HC-SR04 ECHO, after level adaptation | 26 | 7 | 39 |
+| DS18B20 data bus | 21 | 3 | 23 |
+| HC-SR04 TRIG | 25 | 6 | 18 |
+| HC-SR04 ECHO, after level adaptation | 26 | 7 | 19 |
 
 Numbers are **GPIO numbers**, not connector positions. External enable means `NSLP = -1` in firmware and a correctly wired enable signal outside the ESP's control. Check your module's requirements in the wiring guide.
 

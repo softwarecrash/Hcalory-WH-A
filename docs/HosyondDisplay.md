@@ -12,14 +12,14 @@ Only hosyond_4 declares LovyanGFX 1.2.36 and WH_A_HAS_DISPLAY. Common build_src_
 
 | Function | GPIO |
 |---|---:|
-| Heater RX from TJA RXD | 35 |
-| Heater TX to TJA TXD | 21 |
+| Heater RX from TJA RXD | 32 |
+| Heater TX to TJA TXD | 25 |
 | TJA NSLP/SLP | -1; external 3.3 V enable |
-| SR04 TRIG | 25 |
-| SR04 ECHO, after level adaptation | 39 |
-| Shared DS18B20 bus | 32 |
+| SR04 TRIG | 18 |
+| SR04 ECHO, after level adaptation | 19 |
+| Shared DS18B20 bus | 23 |
 
-Defaults are in platformio.ini. GPIO35 is input-only and needs the external TJA RXD pull-up to 3.3 V; an internal pull-up is unavailable. A 5 V SR04 ECHO requires level adaptation. Both DS18B20s share GPIO32 and a suitable 1-Wire pull-up.
+Defaults are in platformio.ini. TJA RXD needs a suitable pull-up to 3.3 V. A 5 V SR04 ECHO requires level adaptation. Both DS18B20s share GPIO23 and a suitable 1-Wire pull-up.
 
 LCD uses CS15, DC2, SCLK14, MOSI13, MISO12, BL27 and reset shared with EN. Touch shares SPI plus CS33 and IRQ36. These pins, RGB LEDs16/17/22, audio4/26, battery34, boot0 and UART0 pins1/3 are reserved in both Hosyond variants. SD CS5 is held inactive. Optional GPIO18/19/23 are usable only when SD/SPI expansion is unused.
 
@@ -72,3 +72,5 @@ The board has not arrived: real colours/orientation, touch calibration, SPI timi
 References: [LCDWIKI](https://www.lcdwiki.com/4.0inch_ESP32-32E_Display), [Hosyond reference/register tuning](https://github.com/johannstark/hosyond-esp32-4in-screen-reference), [LovyanGFX](https://github.com/lovyan03/LovyanGFX).
 
 During fuel priming, the Settings button shows an m:ss countdown (2:00, 1:59, ...). The display immediately latches Settings on an accepted local start, and also enters Settings when priming is observed remotely. Back, data pages, program editors, Wi-Fi changes and calibration (including the BOOT shortcut) are blocked until fresh OFF is confirmed and the session is no longer active/uncertain. OFF remains the service action; lost telemetry or an unconfirmed stop does not unlock navigation. A stale pre-command idle snapshot cannot clear the latch. Native tests cover the latch/readback ordering and countdown; timed preview tests cover navigation, OFF, auto-stop and connection loss.
+
+Connector layout: use the I2C expansion connector (GPIO32 RX, GPIO25 TX, 3.3 V, GND) for the TJA logic connection and external SLP enable. The transceiver still needs its heater-side supply. On the SPI expansion connector use GPIO18 for SR04 TRIG, GPIO19 for level-adapted ECHO and GPIO23 for the shared DS18B20 data bus; GPIO21 remains spare. This SPI connector supplies signals only: distribute ground and sensor power separately (3.3 V for DS18B20, normally 5 V for HC-SR04). Do not use the SD slot or another SPI peripheral on these shared pins. Saved settings are not automatically migrated: set heater RX32/TX25/NSLP-1, tank TRIG18/ECHO19 and DS18B20 GPIO23 before using existing installations.

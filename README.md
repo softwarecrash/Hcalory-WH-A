@@ -9,6 +9,7 @@ Monitor and control a **Hcalory WH-A diesel water heater** with an ESP32. Use yo
 - Adjustable program time and temperature limits.
 - Fuel priming with ON/OFF controls and a two-minute ESP session limit.
 - MQTT monitoring and control, with optional Home Assistant discovery.
+- Complete received heater telegrams in one MQTT `raw` topic for live logging.
 - Optional DS18B20 sensors for external flow and return temperatures.
 - Optional HC-SR04 tank level sensor with empty/full calibration and estimated litres.
 - Optional 4-inch Hosyond touchscreen for local monitoring and control.
@@ -121,9 +122,9 @@ Some measurements are still being identified:
 4. Enable **Home Assistant discovery** if wanted, then save and restart.
 5. Configure Home Assistant's MQTT integration to use the same broker.
 
-Discovery adds sensors, program selection, time / temperature controls and start / stop buttons. It is off by default. A blank broker host disables MQTT. Current transport is TCP without TLS.
+Discovery adds sensors, program selection, time / temperature controls and one power switch. It is off by default. A blank broker host disables MQTT. Current transport is TCP without TLS.
 
-Status: `hcalory-wh-a/status`. JSON commands: `hcalory-wh-a/set`. Send commands **without retain**. Commands are not replayed on reboot or reconnect.
+Status: individual topics such as `hcalory-wh-a/status/supply_voltage_v` by default. Enable **Publish status as JSON instead of individual topics** under MQTT settings to switch to a single JSON at `hcalory-wh-a/status`. Only the selected format is sent; Home Assistant discovery follows it. JSON commands: `hcalory-wh-a/set`. Send commands **without retain**. Commands are not replayed on reboot or reconnect.
 
 See [MQTT setup and command examples](docs/MQTT.md), including fuel priming through the JSON interface.
 
@@ -142,7 +143,14 @@ pio run -e esp32_c3_supermini
 pio run -e esp32_c3_supermini -t upload
 ```
 
-Replace the environment for other boards. Output is in `.pio/build/<environment>/`. PlatformIO handles the initial USB upload, including bootloader and partition table.
+Replace the environment for other boards. PlatformIO handles the initial USB upload, including bootloader and partition table.
+
+After each successful build, the latest files for that environment/version are copied to the Git-ignored `firmware/` folder:
+
+- `Hcalory-WH-A_<environment>_V<version>.bin`: merged USB/factory image, including bootloader and partitions (flash at address `0x0`; can overwrite saved settings).
+- `Hcalory-WH-A_<environment>_V<version>.bin.ota`: application only, for the web updater or GitHub releases. Use this file to update while retaining configuration.
+
+Rebuilding the same environment/version replaces these files. Original build files remain in `.pio/build/<environment>/`.
 
 If the C3 is not detected, hold BOOT, tap RESET and release BOOT, then select the newly enumerated port. USB logs use **115200 baud**.
 
@@ -150,7 +158,7 @@ Web assets are compressed and embedded automatically. No separate filesystem / w
 
 ### Updates and backups
 
-Use **Settings > Firmware Update** for manual application upload or the GitHub updater. Choose the **same board environment**. Use `firmware.bin` for manual application updates, not a merged factory image. Firmware and web interface update together.
+Use **Settings > Firmware Update** for manual application upload or the GitHub updater. Choose the **same board environment**. Use the exported `.bin.ota` (or `.pio/build/<environment>/firmware.bin`) for manual application updates, not the merged factory image. Firmware and web interface update together.
 
 The updater checks [project releases](https://github.com/softwarecrash/Hcalory-WH-A/releases) for `Hcalory-WH-A_<environment>_V<version>.bin.ota`.
 
@@ -172,6 +180,7 @@ The same page downloads or restores JSON configuration backups. Restore replaces
 
 - [TJA1020 wiring and connection modes](docs/communication/TJA1020.md)
 - [MQTT / Home Assistant](docs/MQTT.md)
+- [ioBroker: topic map and writable controls](docs/ioBroker.md)
 - [Hosyond touchscreen and calibration](docs/HosyondDisplay.md)
 - [HC-SR04 tank sensor](docs/TankSensor.md)
 - [Known telegram fields](docs/communication/Telegrammfelder.md)

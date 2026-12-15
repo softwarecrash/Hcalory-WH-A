@@ -1,3 +1,4 @@
 .pio/
 src/www.h
 .vscode/
+/firmware/

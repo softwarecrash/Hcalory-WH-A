@@ -15,6 +15,10 @@ inline const char *decodeMqttCommand(const char *prefix, const char *topic, cons
     if (path.compare(0,control.size(),control)) return "Unknown command topic.";
     const std::string key = path.substr(control.size());
     if (key == "mode") {request["action"]="set_mode";request["mode"]=payload;}
+    else if(key=="power"){
+        if(strcmp(payload,"true")&&strcmp(payload,"false"))return "Expected true or false.";
+        request["action"]="set_power";request["power"]=!strcmp(payload,"true")?"on":"off";request["confirmed"]=true;
+    }
     else if (key == "start" || key == "stop") {
         if (strcmp(payload,"PRESS")) return "Expected PRESS.";
         request["action"]="set_power";request["power"]=key=="start"?"on":"off";request["confirmed"]=true;

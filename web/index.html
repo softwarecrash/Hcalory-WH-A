@@ -18,6 +18,20 @@
 
     main { width: 100%; max-width: 520px; margin-inline: auto; }
     h1 { margin: .25rem 0 1rem; text-align: center; font-size: 1.5rem; }
+    .dashboard-header { display:grid; grid-template-columns:36px minmax(0,1fr) 36px; align-items:center; gap:.75rem; margin-bottom:1rem; }
+    .dashboard-header h1 { grid-column:2; grid-row:1; margin:0; text-align:center; overflow-wrap:anywhere; }
+    .connection-icons { display:contents; }
+    #web-wifi { grid-column:1; grid-row:1; }
+    #web-mqtt { grid-column:3; grid-row:1; }
+    .connection-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:.5rem; color:var(--off); }
+    .connection-icon:hover { background:var(--surface-1); }
+    .connection-icon:focus-visible { outline:2px solid var(--ea-secondary); outline-offset:2px; }
+    .connection-icon[data-state="connected"] { color:var(--ok); }
+    .connection-icon[data-state="disconnected"] { color:var(--err); }
+    .connection-icon[data-state="ap"] { color:var(--ea-secondary); }
+    .wifi-ring { opacity:.2; }
+    #web-wifi[data-strength="1"] .wifi-ring-1, #web-wifi[data-strength="2"] .wifi-ring-1,
+    #web-wifi[data-strength="2"] .wifi-ring-2, #web-wifi[data-strength="3"] .wifi-ring { opacity:1; }
     h2 { margin: 0; color: var(--ea-text-2); font-size: 1rem; }
 
     .panel, #connection {
@@ -58,7 +72,27 @@
 <body>
   <canvas id="particleCanvas" aria-hidden="true"></canvas>
   <main>
-    <h1>Hcalory WH-A</h1>
+    <header class="dashboard-header">
+      <h1>Hcalory WH-A</h1>
+      <nav class="connection-icons" aria-label="Connection status">
+        <a id="web-wifi" class="connection-icon" href="wifi.html" data-state="unknown" data-strength="0" title="Wi-Fi status unknown" aria-label="Wi-Fi status unknown">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path class="wifi-ring wifi-ring-3" d="M2 8.5a15 15 0 0 1 20 0"/>
+            <path class="wifi-ring wifi-ring-2" d="M5 12a10 10 0 0 1 14 0"/>
+            <path class="wifi-ring wifi-ring-1" d="M8.5 15.5a5 5 0 0 1 7 0"/>
+            <circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>
+          </svg>
+        </a>
+        <a id="web-mqtt" class="connection-icon" href="mqtt.html" data-state="unknown" title="MQTT status unknown" aria-label="MQTT status unknown">
+          <svg width="26" height="26" viewBox="0 0 320 320" fill="currentColor" aria-hidden="true">
+            <path d="M7.1,180.6v117.1c0,8.4,6.8,15.3,15.3,15.3H142C141,239.8,80.9,180.7,7.1,180.6z"/>
+            <path d="M7.1,84.1v49.8c99,0.9,179.4,80.7,180.4,179.1h51.7C238.2,186.6,134.5,84.2,7.1,84.1z"/>
+            <path d="M312.9,297.6V193.5C278.1,107.2,207.3,38.9,119,7.1H22.4c-8.4,0-15.3,6.8-15.3,15.3v15c152.6,0.9,276.6,124,277.6,275.6h13C306.1,312.9,312.9,306.1,312.9,297.6z"/>
+            <path d="M272.6,49.8c14.5,14.4,28.6,31.7,40.4,47.8V22.4c0-8.4-6.8-15.3-15.3-15.3h-77.3C238.4,19.7,256.6,33.9,272.6,49.8z"/>
+          </svg>
+        </a>
+      </nav>
+    </header>
     <p id="connection" role="status">Waiting for heater data</p>
     <section class="panel" aria-labelledby="heater-heading">
       <h2 id="heater-heading">Heater overview</h2>

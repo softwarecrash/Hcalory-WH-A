@@ -63,6 +63,7 @@ void WhAHeater::receive(const uint8_t *f, uint32_t now) {
     }
     // Keep every valid reply visible, including commands not mapped yet.
     logFrame("RX",f);
+    if(replyObserver)replyObserver(replyContext,f);
     // Only the observed status/settings replies carry the mapped payload.
     if (f[1] != 0xC0 && f[1] != 0xD0 && f[1] != 0xD1 && f[1] != 0xB0 && f[1] != 0xB3 && f[1] != 0xA1 && f[1] != 0xA0) return;
     portENTER_CRITICAL(&mux);

@@ -264,6 +264,7 @@ bool WiFiManager::connectFromDisplay(const String &ssid,const String &password){
     if(_localJoining||ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8))return false;
     _wifiEnabled=true;_resumeWifi=false;_localSsid=ssid;_localPassword=password;
     WiFi.persistent(false);WiFi.mode(_isApMode?WIFI_AP_STA:WIFI_STA);
+    WiFi.setHostname(networkHostName());
     WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);
     WiFi.begin(ssid.c_str(),password.c_str());
     _localJoining=true;_localStarted=millis();_localResult="Connecting...";

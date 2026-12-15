@@ -6,6 +6,7 @@
 #include "core/SettingsPrefs.h"
 #include "heater/WhAHeater.h"
 #include "core/TankSensor.h"
+#include "core/MqttRawFrames.h"
 class TemperatureSensors;
 
 class HeaterMqtt {
@@ -16,7 +17,6 @@ public:
     bool configured() const { return enabled; }
 private:
     struct Message { char topic[128] = {}; char payload[513] = {}; uint32_t at=0, generation=0; bool retained=false, duplicate=false; } assembly;
-    struct Pending { uint32_t id=0; bool active=false; String requestId, result; } power, settingsCommand;
     espMqttClientAsync client;
     WhAHeater *heater = nullptr;
     TankSensor *tank = nullptr;
@@ -27,14 +27,18 @@ private:
     std::atomic<bool> connectedEvent{false}, discoveryRequested{false};
     std::atomic<uint32_t> dropped{0};
     String host, username, password, base, deviceId, deviceName, willTopic;
-    bool enabled=false, discovery=false, hadNetwork=false;
+    bool enabled=false, discovery=false, hadNetwork=false,jsonMode=false;
     uint32_t lastConnect=0, lastSample=0, lastPublish=0, heartbeatMs=30000, discoveryAt=0;
-    int discoveryIndex=-1;
+    int discoveryIndex=-1,discoveryCleanup=0;
     String lastState;
+    JsonDocument scalarPublished,scalarPending;
+    MqttRaw::Frames rawFrames;
+    uint32_t rawGeneration=0;
+    void queueRaw(const uint8_t *frame);
+    void publishRaw();
+    void publishScalars();
     void message(const espMqttClientTypes::MessageProperties &, const char *, const uint8_t *, size_t, size_t, size_t);
     bool publish(const String &topic, const String &payload, bool retain=true);
     void handle(const Message &message);
-    void publishResult(JsonDocument &result);
-    void observe(Pending &pending, JsonVariantConst actual, const char *kind);
     void discoverOne();
 };

@@ -9,10 +9,14 @@ public:
     void begin(int rx, int tx, int enable, const String &mode, uint32_t interval);
     void loop();
     void writeStatus(JsonDocument &doc);
+    using ReplyObserver=void(*)(void *,const uint8_t *);
+    void setReplyObserver(ReplyObserver observer,void *context){replyObserver=observer;replyContext=context;}
     const char *requestSettings(int program, int first, int second, uint32_t &id);
     const char *requestPower(bool on, uint32_t &id);
     const char *requestPriming(bool on,uint32_t &id);
 private:
+    ReplyObserver replyObserver=nullptr;
+    void *replyContext=nullptr;
     HardwareSerial uart{WH_A_UART_NUM};
     WhA::Parser parser;
     struct Snapshot {

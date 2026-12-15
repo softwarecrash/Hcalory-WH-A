@@ -435,6 +435,7 @@ void setup()
         doc["topic"] = _settings.get.mqttTopic(); doc["discovery"] = _settings.get.mqttHAEnabled();
         doc["refresh"] = _settings.get.mqttRefresh(); doc["connected"] = _mqtt.connected();
         doc["configured"] = _mqtt.configured(); doc["transport"] = "TCP";
+        doc["json_mode"]=_settings.get.mqttJson();
         sendJson(request, doc);
     });
     _server.on("/api/mqtt/config", HTTP_POST, [](AsyncWebServerRequest *request) {
@@ -455,9 +456,10 @@ void setup()
             (ha!="0" && ha!="1") ||
             (request->hasParam("password",true) && request->getParam("password",true)->value().length()>256))
             return request->send(400,"text/plain","Invalid MQTT settings. Prefix: 1-64 characters, no wildcards; heartbeat: 1-3600 s.");
+        if(request->hasParam("json_mode",true)&&request->getParam("json_mode",true)->value()!="0"&&request->getParam("json_mode",true)->value()!="1")return request->send(400,"text/plain","Invalid MQTT output mode.");
         _settings.set.mqttHost(host); _settings.set.mqttPort(port); _settings.set.mqttUser(username);
         _settings.set.mqttTopic(topic); _settings.set.mqttHAEnabled(ha=="1"); _settings.set.mqttRefresh(refresh);
-        _settings.set.mqttSSL(false); _settings.set.mqttJson(true);
+        _settings.set.mqttSSL(false); _settings.set.mqttJson(request->hasParam("json_mode",true)&&request->getParam("json_mode",true)->value()=="1");
         updatePassword(request,"password",&SettingsSetter::mqttPassword);
         if(!_settings.save())return request->send(500,"text/plain","Could not save MQTT settings.");
         g_restartAt=millis()+2000;
@@ -494,6 +496,12 @@ void setup()
         JsonDocument status;
         status["apMode"] = _wifiManager.isInApMode();
         status["ip"] = _wifiManager.ipAddress();
+        const bool wifiConnected=_wifiManager.wifiEnabled()&&WiFi.status()==WL_CONNECTED;
+        status["wifi_enabled"]=_wifiManager.wifiEnabled();
+        status["wifi_connected"]=wifiConnected;
+        status["wifi_rssi"]=nullptr;if(wifiConnected)status["wifi_rssi"]=WiFi.RSSI();
+        status["mqtt_configured"]=_mqtt.configured();
+        status["mqtt_connected"]=_mqtt.connected()&&_wifiManager.getConnectionState()&&!_wifiManager.isInApMode();
         _heater.writeStatus(status);
         _tank.writeStatus(status);
         _temperatures.writeStatus(status);

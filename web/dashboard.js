@@ -22,7 +22,20 @@ function faultText(fault) {
   return (fault.message || "Unknown fault") + " (" + fault.code + ")";
 }
 
+function renderConnections(status) {
+  const wifi=field("web-wifi"),mqtt=field("web-mqtt");
+  const connected=status.wifi_connected===true;
+  const strength=connected?(Number.isFinite(status.wifi_rssi)?status.wifi_rssi>=-55?3:status.wifi_rssi>=-70?2:1:1):0;
+  wifi.dataset.strength=String(strength);
+  wifi.dataset.state=connected?"connected":status.apMode===true?"ap":status.wifi_enabled===false?"disabled":status.wifi_enabled===true?"disconnected":"unknown";
+  wifi.title=connected?"Wi-Fi connected"+(Number.isFinite(status.wifi_rssi)?" ("+status.wifi_rssi+" dBm)":""):status.apMode===true?"Wi-Fi setup AP active":status.wifi_enabled===false?"Wi-Fi disabled":status.wifi_enabled===true?"Wi-Fi disconnected":"Wi-Fi status unknown";
+  wifi.setAttribute("aria-label",wifi.title);
+  mqtt.dataset.state=status.mqtt_connected===true?"connected":status.mqtt_configured===false?"disabled":status.mqtt_configured===true?"disconnected":"unknown";
+  mqtt.title=status.mqtt_connected===true?"MQTT connected":status.mqtt_configured===false?"MQTT disabled":status.mqtt_configured===true?"MQTT broker disconnected":"MQTT status unknown";
+  mqtt.setAttribute("aria-label",mqtt.title);
+}
 function render(status, demo = false) {
+  renderConnections(status);
   const connected = status.heater_connected === true;
   const mode = connected && ["P1", "P2", "P3"].includes(status.mode) ? status.mode : null;
   const output = (name, key, unit = "") => {
@@ -125,6 +138,7 @@ async function refresh() {
     render(status);
     lastWebSuccess = Date.now();
   } catch {
+    renderConnections({});
     // Retain readings briefly, visibly marked stale; never permit stale control.
     if (!lastWebSuccess || Date.now() - lastWebSuccess >= 10000) render({});
     field("connection").textContent = lastWebSuccess && Date.now() - lastWebSuccess < 10000

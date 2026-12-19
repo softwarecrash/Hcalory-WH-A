@@ -224,7 +224,9 @@ void LocalDisplay::draw() {
             lcd.setTextColor(fg,panelColor);lcd.setCursor(249,231);lcd.print(exhaust);
         }
         const String fault=status["fault"]["code"]|"";
-        label(9,12,260,456,16,fault.length()?fault:message,1,fault.length()?error:accent);
+        const String faultText=status["fault"]["message"]|"";
+        const String faultLabel=fault+(fault.length()&&faultText.length()?" - "+faultText:String(""));
+        label(9,12,260,456,16,fault.length()?faultLabel:message,1,fault.length()?error:accent);
         const bool stop=!connected||status["state_raw"].as<int>()!=0xF0;
         button(11,powerButton,stop?(connected?"Stop heater":"Send STOP (status unknown)"):"Start heater",status[stop?"can_stop":"can_start"]|false);
     }else if(page==SettingsPage){

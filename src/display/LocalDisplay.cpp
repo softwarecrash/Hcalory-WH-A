@@ -81,7 +81,6 @@ void LocalDisplay::button(int slot,Rect r,const String &text,bool enabled,bool s
 void LocalDisplay::changePage(Page next) {
     if(primingLocked()&&next!=SettingsPage)return;
     if(page==WifiPassword&&next!=WifiPassword)wifiPassword="";
-    if(page==WifiList&&next!=WifiList)network->holdDisplayScan(false);
     repeat.reset();
     page=next;for(auto &slot:slots)slot="\x01";lcd.fillScreen(bg);
     lcd.drawFastHLine(0,32,480,accent);

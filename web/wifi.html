@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="style.css" />
   <style>
     .setup-back[hidden] { display: none !important; }
+    #header h1 { grid-column: 2; grid-row: 1; }
+    #header .setup-back[hidden] + h1 { grid-column: 1 / -1; }
+    #networkScanStatus { margin-bottom: 8px; }
     #advancedToggleBtn { margin-top: 8px; }
     #advancedNetworkFields { display: none; }
 
@@ -135,7 +138,8 @@
         <span>Available Networks</span>
         <button type="button" class="network-refresh-btn" id="refreshNetworksBtn" title="Refresh networks" aria-label="Refresh networks">&#x21bb;</button>
       </div>
-      <div id="networks" class="network-list">Loading...</div>
+      <p class="inline-info" id="networkScanStatus" role="status">Scanning networks…</p>
+      <div id="networks" class="network-list"></div>
       <div class="inline-info" id="selectedNetworkHint">Selected network: none</div>
     </div>
 
@@ -225,7 +229,6 @@
     let selectedSsid = "";
     let selectedBssid = "";
     let networkLoadInFlight = false;
-    let networkWarmupPolls = 0;
     let networkErrorToastShown = false;
     let hasRenderedNetworks = false;
     let latestNetworks = [];
@@ -518,45 +521,32 @@
       setupRedirectActive = false;
     }
 
-    async function loadNetworks(background = false, force = false) {
-      const container = document.getElementById("networks");
+    async function loadNetworks(force = false) {
+      const scanStatus = document.getElementById("networkScanStatus");
       if (networkLoadInFlight) return;
       networkLoadInFlight = true;
 
       try {
-        if (!background && !hasRenderedNetworks) {
-          container.textContent = "Scanning networks...";
-        }
+        scanStatus.hidden = false;
+        scanStatus.textContent = "Scanning networks…";
 
         const fetchOnce = async (useForce) => {
-          const url = useForce ? "/netlist?force=1" : "/netlist";
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetch(useForce ? "/netlist?force=1" : "/netlist", { cache: "no-store", signal: AbortSignal.timeout(6000) });
           const data = await res.json();
-          return Array.isArray(data.networks) ? data.networks : [];
+          if (!res.ok || data.error) throw new Error(data.error || "Failed to load networks");
+          return data;
         };
 
-        let networks = await fetchOnce(force);
-        if (force && !networks.length) {
-          for (let i = 0; i < 8; i++) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-            networks = await fetchOnce(false);
-            if (networks.length) break;
-          }
+        let data = await fetchOnce(force);
+        for (let i = 0; data.scanning && i < 26; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          data = await fetchOnce(false);
         }
+        if (data.scanning) throw new Error("Wi-Fi scan timed out");
+        const networks = Array.isArray(data.networks) ? data.networks : [];
+        scanStatus.textContent = networks.length ? "" : "No networks found";
+        scanStatus.hidden = networks.length > 0;
 
-        if (!networks.length) {
-          networkWarmupPolls++;
-          if (!hasRenderedNetworks) {
-            if (networkWarmupPolls <= 3) {
-              container.innerHTML = '<div class="network empty">Scanning networks...</div>';
-            } else {
-              container.innerHTML = '<div class="network empty">No networks found</div>';
-            }
-          }
-          return;
-        }
-
-        networkWarmupPolls = 0;
         networkErrorToastShown = false;
         latestNetworks = networks;
         const signature = computeNetworkSignature(networks);
@@ -565,12 +555,12 @@
           lastNetworkSignature = signature;
         }
       } catch (err) {
-        if (!background && !hasRenderedNetworks) {
-          container.innerHTML = '<div class="network empty">Failed to load networks</div>';
-        }
+        scanStatus.textContent = err.name === "TimeoutError"
+          ? "Network scan request timed out"
+          : err.message || "Failed to load networks";
         if (!networkErrorToastShown) {
           networkErrorToastShown = true;
-          alertToast("error", "Failed getting network scan.");
+          alertToast("error", err.message || "Failed getting network scan.");
         }
       } finally {
         networkLoadInFlight = false;
@@ -729,7 +719,7 @@
       btn.disabled = true;
       btn.classList.add("spinning");
       try {
-        await loadNetworks(true, true);
+        await loadNetworks(true);
       } finally {
         btn.classList.remove("spinning");
         btn.disabled = false;
@@ -740,7 +730,7 @@
     updateSelectedNetworkHint();
     (async () => {
       await loadConfig();
-      await loadNetworks(false, true);
+      await loadNetworks(true);
     })();
   </script>
 </body>

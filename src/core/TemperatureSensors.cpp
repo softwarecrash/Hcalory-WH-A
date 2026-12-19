@@ -9,18 +9,32 @@ bool romBytes(const String &text,uint8_t *rom){
 }
 }
 void TemperatureSensors::begin(int pin,const String &flow,const String &returnRom){
-    enabled=pin>=0;if(enabled)bus.begin(pin);assignments(flow,returnRom);lastScan=millis()-10000;lastCycle=millis()-2000;
+    busPin=pin;enabled=pin>=0;if(enabled)bus.begin(pin);assignments(flow,returnRom);lastScan=millis()-10000;lastCycle=millis()-2000;
 }
 void TemperatureSensors::assignments(const String &flow,const String &returnRom){
     uint8_t rom[2][8]={};bool selected[2]={romBytes(flow,rom[0]),romBytes(returnRom,rom[1])};
     portENTER_CRITICAL(&mux);memcpy(state.assigned,rom,sizeof rom);memcpy(state.selected,selected,sizeof selected);state.valid[0]=state.valid[1]=false;++state.generation;portEXIT_CRITICAL(&mux);
 }
+void TemperatureSensors::requestScan() {
+    portENTER_CRITICAL(&mux);
+    if (!scanRunning) scanRequested = true;
+    portEXIT_CRITICAL(&mux);
+}
+
 void TemperatureSensors::loop(){
     if(!enabled)return;const uint32_t now=millis();
-    if(!converting&&now-lastScan>=10000){
+    portENTER_CRITICAL(&mux);
+    const bool runScan = !converting && (scanRequested || now-lastScan>=10000);
+    if (runScan) {
+        scanRequested = false;
+        scanRunning = true;
+    }
+    portEXIT_CRITICAL(&mux);
+    if(runScan){
+        const bool present = bus.reset();
         uint8_t found[8][8]={},rom[8];int count=0;bus.reset_search();
-        while(count<8&&bus.search(rom))if(rom[0]==0x28&&OneWire::crc8(rom,7)==rom[7])memcpy(found[count++],rom,8);
-        portENTER_CRITICAL(&mux);memcpy(state.rom,found,sizeof found);state.count=count;portEXIT_CRITICAL(&mux);lastScan=now;
+        while(present&&count<8&&bus.search(rom))if(rom[0]==0x28&&OneWire::crc8(rom,7)==rom[7])memcpy(found[count++],rom,8);
+        portENTER_CRITICAL(&mux);memcpy(state.rom,found,sizeof found);state.count=count;busPresent=present;scanRunning=false;portEXIT_CRITICAL(&mux);lastScan=now;
     }
     Snapshot s;portENTER_CRITICAL(&mux);s=state;portEXIT_CRITICAL(&mux);
     if(converting){
@@ -44,6 +58,15 @@ void TemperatureSensors::writeStatus(JsonDocument &doc){
     for(int i=0;i<2;++i){doc[names[i]]=nullptr;if(s.valid[i])doc[names[i]]=s.c[i];}
 }
 void TemperatureSensors::writeDetected(JsonDocument &doc){
-    Snapshot s;portENTER_CRITICAL(&mux);s=state;portEXIT_CRITICAL(&mux);JsonArray list=doc["sensors"].to<JsonArray>();
+    Snapshot s;
+    portENTER_CRITICAL(&mux);
+    s=state;
+    const bool pending = scanRequested || scanRunning;
+    const bool present = busPresent;
+    portEXIT_CRITICAL(&mux);
+    doc["gpio"] = busPin;
+    doc["scanning"] = enabled && pending;
+    doc["bus_present"] = present;
+    JsonArray list=doc["sensors"].to<JsonArray>();
     for(int n=0;n<s.count;++n){char rom[17];for(int i=0;i<8;++i)snprintf(rom+i*2,3,"%02X",s.rom[n][i]);list.add(String(rom));}
 }

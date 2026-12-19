@@ -172,8 +172,6 @@ void WiFiManager::loop()
 {
     if (!_wifiEnabled) { if(WiFi.getMode()!=WIFI_OFF)WiFi.mode(WIFI_OFF); return; }
 #if defined(WH_A_HAS_DISPLAY)
-    if(_displayScan&&millis()-_displayScanAt<16000){if(_isApMode)dnsServer.processNextRequest();return;}
-    _displayScan=false;
     if(_localJoining){
         if(_isApMode)dnsServer.processNextRequest();
         if(WiFi.status()==WL_CONNECTED&&WiFi.SSID()==_localSsid){
@@ -196,6 +194,7 @@ void WiFiManager::loop()
     {
         dnsServer.processNextRequest();
     }
+    if (_scanActive) return;
     if (_resumeWifi) { resumeWifi(); return; }
 
     static unsigned long lastCheck = 0;
@@ -235,10 +234,33 @@ void WiFiManager::loop()
         LogSerial.println(F("[Network] Lost STA connection, switching to AP"));
         _isApMode = startApMode();
     }
-    else
+    else if (WiFi.softAPgetStationNum() == 0)
     {
         _resumeWifi=true;_resumeCandidate=-1;
     }
+}
+
+bool WiFiManager::prepareScan()
+{
+    if (!_wifiEnabled) return false;
+#if defined(WH_A_HAS_DISPLAY)
+    if (_localJoining) return false;
+#endif
+    if (_resumeWifi && _resumeCandidate >= 0 && WiFi.status() != WL_CONNECTED)
+    {
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect(false, false);
+    }
+    _resumeWifi = false;
+    // Keep the setup portal available when the display starts a scan before
+    // a saved network connects, including immediately after Wi-Fi is enabled.
+    if (!_isApMode && !getConnectionState())
+    {
+        _isApMode = startApMode();
+        if (!_isApMode) return false;
+    }
+    _scanActive = true;
+    return true;
 }
 
 void WiFiManager::setWifiEnabled(bool enabled)
@@ -247,7 +269,7 @@ void WiFiManager::setWifiEnabled(bool enabled)
     _wifiEnabled=enabled;_resumeWifi=false;
     if (!enabled) {
 #if defined(WH_A_HAS_DISPLAY)
-        _localJoining=false;_localPassword="";_localResult="Wi-Fi disabled";_displayScan=false;
+        _localJoining=false;_localPassword="";_localResult="Wi-Fi disabled";
 #endif
         dnsServer.stop();MDNS.end();WiFi.setAutoReconnect(false);
         WiFi.scanDelete();WiFi.softAPdisconnect(true);WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
@@ -276,8 +298,18 @@ void WiFiManager::resumeWifi()
 {
     if(WiFi.status()==WL_CONNECTED){
         _resumeWifi=false;
-        if(_isApMode){dnsServer.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);_isApMode=false;}
+        if (_isApMode) {
+            dnsServer.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA); _isApMode = false;
+        }
         refreshMdns();return;
+    }
+    if (_isApMode && WiFi.softAPgetStationNum() > 0) {
+        if (_resumeCandidate >= 0) {
+            WiFi.setAutoReconnect(false);
+            WiFi.disconnect(false, false);
+        }
+        _resumeWifi = false;
+        return;
     }
     if(_resumeCandidate>=0&&millis()-_resumeAt<6000)return;
     while(++_resumeCandidate<2){

@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -93,17 +93,29 @@
       flow.disabled = returning.disabled = true;
       sensorStatus.textContent = "Scanning the 1-Wire bus…";
       try {
-        const response = await fetch(sensorApi, { cache: "no-store" });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
+        async function readSensors(url) {
+          const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+          if (!response.ok) throw new Error("Could not read the sensor scan.");
+          return response.json();
+        }
+        let data = await readSensors(sensorApi + "?scan=1");
+        for (let attempt = 0; data.scanning && attempt < 20; ++attempt) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          data = await readSensors(sensorApi);
+        }
+        if (data.scanning) throw new Error("Sensor scan timed out.");
         fillOptions(flow, data.sensors, data.flow);
         fillOptions(returning, data.sensors, data.return);
         flow.disabled = returning.disabled = saveSensors.disabled = false;
-        sensorStatus.textContent = data.sensors.length
-          ? "Select the sensor for each measurement point."
-          : "No DS18B20 sensors detected.";
-      } catch {
-        sensorStatus.textContent = "Connect to the ESP32 web interface to scan for sensors.";
+        const bus = "GPIO " + data.gpio;
+        if (data.gpio < 0) sensorStatus.textContent = "The 1-Wire bus is disabled.";
+        else if (data.sensors.length) sensorStatus.textContent = "Select the sensor for each measurement point (" + bus + ").";
+        else if (data.bus_present) sensorStatus.textContent = "1-Wire activity detected on " + bus + ", but no valid DS18B20 address found.";
+        else sensorStatus.textContent = "No 1-Wire presence pulse detected on " + bus + ".";
+      } catch (error) {
+        sensorStatus.textContent = location.protocol === "file:"
+          ? "Connect to the ESP32 web interface to scan for sensors."
+          : error.message || "Could not scan for sensors.";
       } finally {
         scanSensors.disabled = false;
       }

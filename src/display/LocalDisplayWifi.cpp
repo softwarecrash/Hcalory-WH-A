@@ -6,7 +6,7 @@ using LocalTouch::Rect;
 void LocalDisplay::startWifiScan(){
     if(primingLocked())return;
     wifiPassword="";wifiJoining=false;wifiOffset=0;wifiNetworks.clear();wifiScanJson="";
-    network->setWifiEnabled(true);network->holdDisplayScan(true);displayWifiScanStart();wifiScanning=true;wifiScanStarted=millis();
+    network->setWifiEnabled(true);displayWifiScanStart();wifiScanning=true;wifiScanStarted=millis();
     message="Scanning...";changePage(WifiList);
 }
 void LocalDisplay::drawWifi(){
@@ -15,9 +15,10 @@ void LocalDisplay::drawWifi(){
         if(wifiScanning){
             const String result=displayWifiScanResults();
             if(!result.isEmpty()){
-                wifiScanning=false;network->holdDisplayScan(false);wifiScanJson=result;deserializeJson(wifiNetworks,result);
-                message=wifiNetworks["networks"].size()?"Select your network":"No networks found; scan again";
-            }else if(millis()-wifiScanStarted>15000){wifiScanning=false;network->holdDisplayScan(false);message="Scan failed; try again";}
+                wifiScanning=false;wifiScanJson=result;deserializeJson(wifiNetworks,result);
+                const char *error=wifiNetworks["error"] | "";
+                message=*error?String(error):wifiNetworks["networks"].size()?"Select your network":"No networks found; scan again";
+            }else if(millis()-wifiScanStarted>15000){wifiScanning=false;message="Scan failed; try again";}
         }
         label(1,12,36,456,26,message,1);
         auto networks=wifiNetworks["networks"].as<JsonArray>();

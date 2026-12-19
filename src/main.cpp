@@ -8,9 +8,11 @@
 #include "core/GitHubOtaUpdater.h"
 #include "www.h"
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <OneWire.h>
 #include "core/TemperatureSensors.h"
 #include <atomic>
+#include <mutex>
 
 #include "core/SettingsPrefs.h"
 #include "core/WiFiManager.h"
@@ -78,89 +80,87 @@ bool validateApPassword(AsyncWebServerRequest *request)
 
 namespace NetScanCache
 {
-uint32_t s_cacheTs = 0;
-String s_cacheJson;
-constexpr uint32_t kCacheMs = 10000;
+std::mutex scanMutex;
+String scanResult;
+uint32_t resultAt = 0;
+uint32_t startedAt = 0;
+bool requested = false;
+bool active = false;
 
-bool cacheValid()
+void request(bool force)
 {
-    if (s_cacheTs == 0 || s_cacheJson.isEmpty())
-    {
-        return false;
+    std::lock_guard<std::mutex> lock(scanMutex);
+    if (!active && !requested &&
+        (force || scanResult.isEmpty() || millis() - resultAt >= 10000)) {
+        scanResult = "";
+        requested = true;
     }
-
-    return (millis() - s_cacheTs) < kCacheMs;
 }
 
-void startAsyncScanIfNeeded(bool force)
+String result()
 {
-    if (!force && cacheValid())
-    {
-        return;
-    }
+    std::lock_guard<std::mutex> lock(scanMutex);
+    return scanResult;
+}
 
-    const int scanState = WiFi.scanComplete();
-    if (scanState == WIFI_SCAN_RUNNING)
-    {
-        return;
-    }
+void finish(const String &payload)
+{
+    scanResult = payload;
+    resultAt = millis();
+    active = false;
+    _wifiManager.finishScan();
+}
 
-    if (force)
-    {
-        if (scanState >= 0)
-        {
-            WiFi.scanDelete();
+void loop()
+{
+    std::lock_guard<std::mutex> lock(scanMutex);
+    if (requested) {
+        requested = false;
+        if (!_wifiManager.prepareScan()) {
+            finish("{\"networks\":[],\"error\":\"Wi-Fi is busy or disabled\"}");
+            return;
         }
-
-        s_cacheJson = "";
-        s_cacheTs = 0;
-        (void)WiFi.scanNetworks(true, true);
-        return;
+        WiFi.scanDelete();
+        startedAt = millis();
+        active = true;
+        if (WiFi.scanNetworks(true, true) < WIFI_SCAN_RUNNING) {
+            finish("{\"networks\":[],\"error\":\"Could not start Wi-Fi scan\"}");
+            return;
+        }
     }
+    if (!active) return;
 
-    if (scanState < 0)
-    {
-        (void)WiFi.scanNetworks(true, true);
-    }
-}
-
-void collectIfFinished()
-{
     const int count = WiFi.scanComplete();
-    if (count == WIFI_SCAN_RUNNING || count < 0)
-    {
+    if (count == WIFI_SCAN_RUNNING && _wifiManager.wifiEnabled() &&
+        millis() - startedAt < 12000) return;
+
+    if (count < 0 || !_wifiManager.wifiEnabled()) {
+        esp_wifi_scan_stop();
+        WiFi.scanDelete();
+        finish("{\"networks\":[],\"error\":\"Wi-Fi scan failed\"}");
         return;
     }
 
     JsonDocument doc;
     JsonArray networks = doc["networks"].to<JsonArray>();
-
-    for (int index = 0; index < count; index++)
-    {
+    for (int index = 0; index < count; ++index) {
         JsonObject entry = networks.add<JsonObject>();
         entry["ssid"] = WiFi.SSID(index);
         entry["rssi"] = WiFi.RSSI(index);
-        entry["enc"] = (WiFi.encryptionType(index) != WIFI_AUTH_OPEN);
+        entry["enc"] = WiFi.encryptionType(index) != WIFI_AUTH_OPEN;
         entry["bssid"] = WiFi.BSSIDstr(index);
     }
-
     WiFi.scanDelete();
-
-    s_cacheJson = "";
-    serializeJson(doc, s_cacheJson);
-    s_cacheTs = millis();
-}
-
-const String &json()
-{
-    return s_cacheJson;
+    String payload;
+    serializeJson(doc, payload);
+    finish(payload);
 }
 } // namespace NetScanCache
 }
 
 #if defined(WH_A_HAS_DISPLAY)
-void displayWifiScanStart(){NetScanCache::startAsyncScanIfNeeded(true);}
-String displayWifiScanResults(){NetScanCache::collectIfFinished();return NetScanCache::json();}
+void displayWifiScanStart(){NetScanCache::request(true);}
+String displayWifiScanResults(){return NetScanCache::result();}
 #endif
 
 
@@ -401,6 +401,7 @@ void setup()
         g_restartAt=millis()+1500;request->send(200,"text/plain","Tank settings saved. Restarting.");
     });
     _server.on("/api/settings/sensors", HTTP_GET, [](AsyncWebServerRequest *request) {
+        if (request->hasParam("scan")) _temperatures.requestScan();
         JsonDocument result = scanTemperatureSensors();
         result["flow"] = _settings.get.flowSensorRom();
         result["return"] = _settings.get.returnSensorRom();
@@ -557,21 +558,10 @@ void setup()
         }
 
         if(!_wifiManager.wifiEnabled())return request->send(503,"application/json","{\"networks\":[],\"error\":\"Wi-Fi disabled\"}");
-        const bool force = request->hasParam("force");
-        NetScanCache::startAsyncScanIfNeeded(force);
-        NetScanCache::collectIfFinished();
-
-        const char *emptyPayload = "{\"networks\":[]}";
-        AsyncWebServerResponse *response = nullptr;
-        if (NetScanCache::cacheValid())
-        {
-            response = request->beginResponse(200, "application/json", NetScanCache::json());
-        }
-        else
-        {
-            response = request->beginResponse(200, "application/json", emptyPayload);
-        }
-
+        NetScanCache::request(request->hasParam("force"));
+        const String payload = NetScanCache::result();
+        auto *response = request->beginResponse(200, "application/json",
+            payload.isEmpty() ? String("{\"networks\":[],\"scanning\":true}") : payload);
         response->addHeader("Cache-Control", "no-store");
         request->send(response); });
 
@@ -834,6 +824,7 @@ void loop()
             _settings.get.heaterRxPin() >= 0 && _settings.get.heaterRxPin() <= 39
                 ? digitalRead(_settings.get.heaterRxPin()) : -1);
     }
+    NetScanCache::loop();
     _wifiManager.loop();
     _mqtt.loop(_wifiManager.getConnectionState() && !_wifiManager.isInApMode());
     delay(1);

@@ -201,6 +201,9 @@ void LocalDisplay::draw() {
     const String mode=status["mode"]|"--";
     if(page==Home){
         drawHeader(connected);drawHeater(connected);
+        if (status["tank_enabled"] | false) {
+            metricTile(10,185,40,"Tank level",number(status["tank_level_percent"],""),"%");
+        }
         metricTile(0,12,44,"Supply",number(status["supply_voltage_v"],"",1),"V");
         metricTile(1,12,90,"Internal 1",number(status["sensor_byte7_fahrenheit_c"],"",1),"C");
         metricTile(2,12,136,"Internal 2",number(status["sensor_byte12_fahrenheit_c"],"",1),"C");

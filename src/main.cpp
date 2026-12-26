@@ -826,6 +826,6 @@ void loop()
     }
     NetScanCache::loop();
     _wifiManager.loop();
-    _mqtt.loop(_wifiManager.getConnectionState() && !_wifiManager.isInApMode());
+    _mqtt.loop(_wifiManager.wifiEnabled() && _wifiManager.getConnectionState() && !_wifiManager.isInApMode());
     delay(1);
 }

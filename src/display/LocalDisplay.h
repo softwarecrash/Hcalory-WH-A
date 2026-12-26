@@ -15,7 +15,7 @@ public:
     void begin(WhAHeater &heater,TankSensor &tank,const HeaterMqtt &mqtt,TemperatureSensors &temperatures,WiFiManager &network);
     void loop();
 private:
-    enum Page {Home,Program,Time,P1Max,Minimum,Maximum,Start,Details,SettingsPage,WifiList,WifiPassword};
+    enum Page {Home,Program,Time,P1Max,Minimum,Maximum,Start,Details,SettingsPage,DisplaySettings,WifiList,WifiPassword};
     void startWifiScan();
     void drawWifi();
     void wifiTap(int x,int y);
@@ -49,6 +49,14 @@ private:
     LocalTouch::PrimingView primingView;
     LocalTouch::DisplayIdle displayIdle;
     uint8_t ledColor=255;
+    uint8_t brightness=100,contrast=75;
+    uint8_t activeSlider=0;
+    bool backlightPwm=false,displaySettingsDirty=false;
+    void applyBacklight();
+    void applyContrast();
+    void saveDisplaySettings();
+    void drawDisplaySlider(int slot, int y, const char *title, int value, int minimum);
+    void updateDisplaySlider(int x);
     bool primingLocked()const{return primingView.locked;}
     int repeatDirection(int x,int y) const;
     void adjustEdited(int direction);
@@ -60,7 +68,7 @@ private:
     uint32_t commandId=0;String commandKind,lastResult;
     void changePage(Page next);
     void draw();
-    void label(int slot,int x,int y,int w,int h,const String &text,int size=2,uint16_t color=0xe75e);
+    void label(int slot,int x,int y,int w,int h,const String &text,int size=2,uint16_t color=0);
     void button(int slot,LocalTouch::Rect rect,const String &text,bool enabled=true,bool selected=false);
     void touchTap(int x,int y);
     void calibrate();

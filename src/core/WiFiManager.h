@@ -15,9 +15,10 @@ public:
     void refreshMdns();
     bool prepareScan();
     void finishScan() { _scanActive = false; }
-    void setWifiEnabled(bool enabled);
+
     bool wifiEnabled() const { return _wifiEnabled; }
 #if defined(WH_A_HAS_DISPLAY)
+    bool setWifiEnabled(bool enabled);
     bool connectFromDisplay(const String &ssid,const String &password);
     const char *displayConnectionResult() const { return _localResult; }
 #endif

@@ -11,8 +11,8 @@
 #include "WifiScan.h"
 using LocalTouch::Rect;
 namespace {
-constexpr uint16_t bg=0x10C4,fg=0xE75E,accent=0x4BF3,panelColor=0x1947,muted=0x95D8;
-constexpr uint16_t border=0x2A0A,caption=0xADD9,wire=0x536F,fuelColor=0xDD8B,waterColor=0x657A;
+uint16_t bg=0x10C4,fg=0xE75E,accent=0x4BF3,panelColor=0x1947,muted=0x95D8;
+uint16_t border=0x2A0A,caption=0xADD9,wire=0x536F,fuelColor=0xDD8B,waterColor=0x657A;
 constexpr uint16_t good=0x5EAC,error=0xFB2C;
 constexpr Rect programButton{12,44,220,32}, lowButton{240,44,110,32}, highButton{358,44,110,32};
 constexpr Rect powerButton{12,280,456,32}, backButton{12,280,456,32}, applyButton{12,240,456,32};
@@ -49,7 +49,7 @@ void LocalDisplay::begin(WhAHeater &adapter,TankSensor &sensor,const HeaterMqtt 
     for(int i=0;i<3;++i)if(!fonts[i].loadFont(&fontData[i]))fontsReady=false;
     if(!fontsReady)LogSerial.println("[Display] Noto font allocation failed; using fallback");
     selectFont(2);
-    lcd.setTextWrap(false);digitalWrite(PIN_DISPLAY_BL,HIGH);pinMode(0,INPUT_PULLUP);
+    lcd.setTextWrap(false);pinMode(0,INPUT_PULLUP);
     displayIdle.begin(millis());
     Preferences prefs;
     bool loaded=false;
@@ -58,16 +58,95 @@ void LocalDisplay::begin(WhAHeater &adapter,TankSensor &sensor,const HeaterMqtt 
             loaded=prefs.getBytes("matrix",transform.a,sizeof(transform.a))==sizeof(transform.a)&&transform.valid();
         prefs.end();
     }
+    if (prefs.begin("lcddisplay", true)) {
+        brightness = constrain(prefs.getUChar("brightness", 100), 10, 100);
+        contrast = constrain(prefs.getUChar("contrast", 75), 0, 100);
+        prefs.end();
+    }
+    applyContrast();
+    backlightPwm = ledcAttach(PIN_DISPLAY_BL, 5000, 8);
+    applyBacklight();
     if(!loaded)calibrate();else changePage(Home);
     LogSerial.printf("[Display] ST7796S + XPT2046, 480x320, touch=%s\n",loaded?"calibrated":"calibration required");
 }
+void LocalDisplay::applyBacklight() {
+    if (backlightPwm)
+        ledcWrite(PIN_DISPLAY_BL, displayIdle.lit ? (brightness * 255 + 50) / 100 : 0);
+    else
+        digitalWrite(PIN_DISPLAY_BL, displayIdle.lit ? HIGH : LOW);
+}
+
+void LocalDisplay::applyContrast() {
+    const auto mix = [this](uint16_t from, uint16_t to) {
+        uint16_t result = 0;
+        for (const int shift : {0, 5, 11}) {
+            const int mask = shift == 5 ? 63 : 31;
+            const int a = (from >> shift) & mask;
+            const int b = (to >> shift) & mask;
+            result |= ((a * (100 - contrast) + b * contrast + 50) / 100) << shift;
+        }
+        return result;
+    };
+    bg = mix(0x10C4, 0x0000);
+    fg = mix(0xE75E, 0xFFFF);
+    caption = mix(0xADD9, 0xFFFF);
+    muted = mix(0x95D8, 0xE71C);
+    border = mix(0x2A0A, 0xC69F);
+    wire = mix(0x536F, 0xC618);
+    accent = mix(0x4BF3, 0x9EFF);
+}
+
+void LocalDisplay::saveDisplaySettings() {
+    if (!displaySettingsDirty) return;
+    Preferences prefs;
+    if (prefs.begin("lcddisplay", false)) {
+        const bool brightnessSaved = prefs.putUChar("brightness", brightness) == 1;
+        const bool contrastSaved = prefs.putUChar("contrast", contrast) == 1;
+        displaySettingsDirty = !(brightnessSaved && contrastSaved);
+        prefs.end();
+    }
+    if (displaySettingsDirty) LogSerial.println("[Display] Could not save display settings");
+}
+
+void LocalDisplay::drawDisplaySlider(int slot, int y, const char *title, int value, int minimum) {
+    const String description = String(title) + "  " + String(value) + "%";
+    if (slots[slot] == description) return;
+    label(slot, 24, y, 432, 26, description, 2);
+    const int knob = 32 + (416 * (value - minimum)) / (100 - minimum);
+    lcd.fillRect(22, y + 28, 436, 26, bg);
+    lcd.fillRect(32, y + 39, 417, 4, border);
+    lcd.fillRect(32, y + 39, knob - 31, 4, accent);
+    lcd.fillCircle(knob, y + 41, 9, fg);
+}
+
+void LocalDisplay::updateDisplaySlider(int x) {
+    const int position = constrain(x - 32, 0, 416);
+    uint8_t &value = activeSlider == 1 ? brightness : contrast;
+    const int minimum = activeSlider == 1 ? 10 : 0;
+    const uint8_t next = minimum + (position * (100 - minimum) + 208) / 416;
+    if (next == value) return;
+    value = next;
+    displaySettingsDirty = true;
+    if (activeSlider == 1) {
+        applyBacklight();
+        drawDisplaySlider(2, 55, "Brightness", brightness, 10);
+    } else {
+        applyContrast();
+        lastStatus = 0;
+        for (auto &slot : slots) slot = "\x01";
+        lcd.fillScreen(bg);
+        lcd.drawFastHLine(0,32,480,accent);
+        draw();
+    }
+}
+
 void LocalDisplay::selectFont(int size) {
     if(fontsReady){lcd.setFont(&fonts[size<=1?0:size==2?1:2]);lcd.setTextSize(1);}
     else{lcd.setFont(&lgfx::fonts::Font0);lcd.setTextSize(size);}
 }
 void LocalDisplay::label(int slot,int x,int y,int w,int h,const String &text,int size,uint16_t color) {
     if(slots[slot]==text)return;slots[slot]=text;
-    lcd.fillRect(x,y,w,h,bg);lcd.setTextColor(color,bg);selectFont(size);lcd.setCursor(x,y+2);
+    lcd.fillRect(x,y,w,h,bg);lcd.setTextColor(color ? color : fg,bg);selectFont(size);lcd.setCursor(x,y+2);
     String fitted=text;while(fitted.length()&&lcd.textWidth(fitted)>w)fitted.remove(fitted.length()-1);
     lcd.print(fitted);
 }
@@ -111,7 +190,7 @@ void LocalDisplay::calibrationSample(bool down,uint16_t x,uint16_t y,uint32_t no
         if(std::abs(mapped.x-targets[3].x)>25||std::abs(mapped.y-targets[3].y)>25){calibrate();return;}
         Preferences prefs;bool saved=false;
         if(prefs.begin("lcdtouch",false)){saved=prefs.putBytes("matrix",transform.a,sizeof(transform.a))==sizeof(transform.a);prefs.end();}
-        calibrating=false;message=saved?"Touch calibration saved":"Touch ready; calibration not saved";changePage(Home);return;
+        calibrating=false;message=saved?"Touch calibration saved":"Touch ready; calibration not saved";changePage(page==DisplaySettings?DisplaySettings:Home);return;
     }
     const auto old=targets[calibrationStep];lcd.fillRect(old.x-19,old.y-19,39,39,bg);
     ++calibrationStep;const auto p=targets[calibrationStep];lcd.drawCircle(p.x,p.y,12,accent);
@@ -247,8 +326,14 @@ void LocalDisplay::draw() {
         }else if(String(status["priming_command"]["result"]|"")=="stopping")primeText="Stopping fuel priming...";
         button(17,primingButton,primeText,status[primeOff?"can_priming_off":"can_priming_on"]|false);
         button(15,wifiButton,network->wifiEnabled()?"Turn Wi-Fi off":"Turn Wi-Fi on",!locked);
-        button(1,calButton,"Calibrate touch",!locked);button(16,backButton,"Back",!locked);
+        button(1,calButton,"Display Settings",!locked);button(16,backButton,"Back",!locked);
         label(12,12,250,456,18,message.length()?message:locked?"Stop fuel priming to leave Settings":"",1,accent);
+    }else if(page==DisplaySettings){
+        label(0,12,2,456,28,"Display Settings");
+        drawDisplaySlider(2,55,"Brightness",brightness,10);
+        drawDisplaySlider(3,130,"Contrast",contrast,0);
+        button(4,calButton,"Calibrate touch");
+        button(16,backButton,"Back");
     }else if(page==Details){
         drawDetails();
     }else if(page==Program){
@@ -361,11 +446,27 @@ bool LocalDisplay::command(JsonDocument &request) {
     message=result["message"]|"Command rejected";return false;
 }
 void LocalDisplay::touchTap(int x,int y) {
+    if (page == DisplaySettings) {
+        if (primingLocked()) return;
+        if (backButton.contains(x,y)) {
+            saveDisplaySettings();
+            changePage(SettingsPage);
+        } else if (calButton.contains(x,y)) {
+            calibrate();
+        }
+        return;
+    }
     if(page==WifiList||page==WifiPassword){wifiTap(x,y);return;}
     const bool canEdit=status["can_settings"]|false;
     const String mode=status["mode"]|"";
     if(page==Home){
-        if(Rect{0,0,44,32}.contains(x,y)){if(!primingLocked())startWifiScan();return;}
+        if(Rect{0,0,44,32}.contains(x,y)){
+            if(!primingLocked()) {
+                if(network->wifiEnabled()) startWifiScan();
+                else message="Wi-Fi is off. Enable it in Settings.";
+            }
+            return;
+        }
         if(gearButton.contains(x,y)){message="";changePage(SettingsPage);return;}
         if(powerButton.contains(x,y)){
             const bool stop=!(status["heater_connected"]|false)||status["state_raw"].as<int>()!=0xF0;
@@ -382,8 +483,14 @@ void LocalDisplay::touchTap(int x,int y) {
         if(primingLocked())return;
         if(backButton.contains(x,y)){message="";changePage(Home);return;}
         if(dataButton.contains(x,y)){detailTab=0;changePage(Details);return;}
-        if(calButton.contains(x,y)){calibrate();return;}
-        if(wifiButton.contains(x,y)){network->setWifiEnabled(!network->wifiEnabled());message=network->wifiEnabled()?"Wi-Fi enabled":"Wi-Fi off until restart";return;}
+        if(calButton.contains(x,y)){changePage(DisplaySettings);return;}
+        if(wifiButton.contains(x,y)){
+            if(network->setWifiEnabled(!network->wifiEnabled()))
+                message=network->wifiEnabled()?"Wi-Fi on (saved)":"Wi-Fi off (saved)";
+            else
+                message="Could not save Wi-Fi setting";
+            return;
+        }
         if(programButton.contains(x,y)&&canEdit){selectedProgram=mode=="P2"?1:mode=="P3"?2:0;message="";changePage(Program);return;}
         if((lowButton.contains(x,y)||highButton.contains(x,y))&&canEdit){
             editingMode=mode;const bool low=lowButton.contains(x,y);
@@ -423,7 +530,7 @@ void LocalDisplay::loop() {
         const bool active=LocalTouch::DisplayIdle::heaterActive(status["heater_connected"]|false,status["state_raw"]|-1);
         const bool wasLit=displayIdle.lit;
         const bool wakeOnly=displayIdle.update(now,down,active);
-        if(wasLit!=displayIdle.lit)digitalWrite(PIN_DISPLAY_BL,displayIdle.lit?HIGH:LOW);
+        if(wasLit!=displayIdle.lit)applyBacklight();
         const uint8_t color=LocalTouch::statusLed(displayIdle.lit,status["heater_connected"]|false,
             status["state_raw"]|-1,network->wifiEnabled()&&WiFi.status()==WL_CONNECTED,
             mqtt&&mqtt->configured(),mqtt&&mqtt->connected(),now);
@@ -439,12 +546,24 @@ void LocalDisplay::loop() {
             const auto mapped=transform.map({static_cast<float>(rx),static_cast<float>(ry)});
             if(down){lastX=lround(mapped.x);lastY=lround(mapped.y);}
             if(down&&!pressed){pressed=true;pressedAt=now;downX=lastX;downY=lastY;repeat.begin(repeatDirection(lastX,lastY),now);}
+            if (down && pressed && page == DisplaySettings && !primingLocked()) {
+                if (!activeSlider) {
+                    if (Rect{22,83,436,30}.contains(downX,downY)) activeSlider = 1;
+                    else if (Rect{22,158,436,30}.contains(downX,downY)) activeSlider = 2;
+                }
+                if (activeSlider) updateDisplaySlider(lastX);
+            }
             if(down&&pressed){const int dir=repeat.update(repeatDirection(lastX,lastY),now);if(dir)adjustEdited(dir);}
             if(!down&&pressed){
+                const bool sliderCaptured = activeSlider != 0;
+                if (sliderCaptured) {
+                    activeSlider = 0;
+                    saveDisplaySettings();
+                }
                 const bool captured=repeat.captured;
                 if(captured&&!repeat.stepped){const int dir=repeat.update(repeatDirection(lastX,lastY),now);if(dir)adjustEdited(dir);}
                 pressed=false;repeat.reset();
-                if(!captured&&now-pressedAt>=60&&now-pressedAt<=1500&&abs(lastX-downX)<24&&abs(lastY-downY)<24)touchTap(downX,downY);
+                if(!sliderCaptured&&!captured&&now-pressedAt>=60&&now-pressedAt<=1500&&abs(lastX-downX)<24&&abs(lastY-downY)<24)touchTap(downX,downY);
             }
         }
     }

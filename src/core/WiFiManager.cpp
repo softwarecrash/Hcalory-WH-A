@@ -5,6 +5,9 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#if defined(WH_A_HAS_DISPLAY)
+#include <Preferences.h>
+#endif
 #include <esp_wifi.h>
 #include <ctype.h>
 
@@ -160,6 +163,18 @@ WiFiManager::WiFiManager(AsyncWebServer &server)
 
 void WiFiManager::begin()
 {
+#if defined(WH_A_HAS_DISPLAY)
+    Preferences prefs;
+    if (prefs.begin("lcdnetwork", true)) {
+        _wifiEnabled = prefs.getBool("wifiEnabled", true);
+        prefs.end();
+    }
+    if (!_wifiEnabled) {
+        WiFi.mode(WIFI_OFF);
+        LogSerial.println(F("[Network] Starting with Wi-Fi off"));
+        return;
+    }
+#endif
 #if HAS_LAN
     WiFi.onEvent(onNetworkEvent);
 #endif
@@ -263,14 +278,20 @@ bool WiFiManager::prepareScan()
     return true;
 }
 
-void WiFiManager::setWifiEnabled(bool enabled)
-{
-    if (_wifiEnabled==enabled) return;
-    _wifiEnabled=enabled;_resumeWifi=false;
-    if (!enabled) {
 #if defined(WH_A_HAS_DISPLAY)
+bool WiFiManager::setWifiEnabled(bool enabled)
+{
+    if (_wifiEnabled == enabled) return true;
+    Preferences prefs;
+    if (!prefs.begin("lcdnetwork", false)) return false;
+    const bool saved = prefs.putBool("wifiEnabled", enabled) == 1;
+    prefs.end();
+    if (!saved) return false;
+
+    _wifiEnabled = enabled;
+    _resumeWifi = false;
+    if (!enabled) {
         _localJoining=false;_localPassword="";_localResult="Wi-Fi disabled";
-#endif
         dnsServer.stop();MDNS.end();WiFi.setAutoReconnect(false);
         WiFi.scanDelete();WiFi.softAPdisconnect(true);WiFi.disconnect(false,false);WiFi.mode(WIFI_OFF);
         _isApMode=false;
@@ -279,12 +300,12 @@ void WiFiManager::setWifiEnabled(bool enabled)
         _resumeWifi=true;_resumeCandidate=-1;
         LogSerial.println(F("[Network] WiFi radio enabled locally"));
     }
+    return true;
 }
 
-#if defined(WH_A_HAS_DISPLAY)
 bool WiFiManager::connectFromDisplay(const String &ssid,const String &password){
-    if(_localJoining||ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8))return false;
-    _wifiEnabled=true;_resumeWifi=false;_localSsid=ssid;_localPassword=password;
+    if(!_wifiEnabled||_localJoining||ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8))return false;
+    _resumeWifi=false;_localSsid=ssid;_localPassword=password;
     WiFi.persistent(false);WiFi.mode(_isApMode?WIFI_AP_STA:WIFI_STA);
     WiFi.setHostname(networkHostName());
     WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);

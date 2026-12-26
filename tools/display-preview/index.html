@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WH-A · High contrast display preview</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 28px 16px; background: #e7e9ed; color: #14171b; font: 16px system-ui, sans-serif }
+  main { max-width: 760px; margin: auto }
+  h1 { margin: 0 0 16px; font-size: 1.4rem }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px }
+  select { font: inherit; padding: 6px }
+  canvas { display: block; width: min(100%, 720px); height: auto; border: 2px solid #444; image-rendering: pixelated; touch-action: none }
+  canvas.actual-size { width: min(100%, 480px) }
+  p { max-width: 60ch }
+</style>
+</head>
+<body>
+<main>
+<h1>Hcalory WH-A display preview</h1>
+<div class="controls">
+  <label>Palette <select id="theme"><option value="tuned">Adjustable contrast</option><option value="original">Original palette</option></select></label>
+  <label>State <select id="state"><option value="running">Running</option><option value="stopped">Stopped</option><option value="offline">Disconnected</option></select></label>
+  <label><input id="actual" type="checkbox"> 480 × 320 view</label>
+</div>
+<canvas id="screen" width="480" height="320" aria-label="Heater display preview with sample temperatures and tank level"></canvas>
+<p>Click or tap the display to use its menus. All readings and commands are simulated.</p>
+</main>
+<script>
+const screen = document.getElementById("screen");
+const context = screen.getContext("2d");
+const theme = document.getElementById("theme");
+const state = document.getElementById("state");
+const artwork = Uint8Array.from(atob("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DMAEAQQHA4AECAwHBAAFAgYCCQADCxYJAQwHgAUHA9AFDFAIA7AHARAEDwfADQewBwsgCQwEAxAMCAcABgGQgwQZCw3ABAIEBwSABAgKBgQABQIGAgkAAy8NAAwHgAYJA9AFC1AHBbIJBBIGDwfADAmyCQsgCQowDAgHABh2B5gMHw0JwAQBBAkEgAQJBQIFAAUCBgIJEAgWCAEMB4AIDALQAgRQBMYMCBYKDwfBG7YMCiAJCjAMCAcACAp4BwYVJAUEBQkKDAYDBwGwBAEGDASABAkFAgUABQIGAgkAAQUQBQEMB4AFBwPQAQJQA8AHARADDwfADQewBwsgCQowDAgHAAcEcwUUVQYDBQgBAwcBsAQBBAcEgAQJBQIFAAUCBgIJAAEGEAYBDAeABQcD0AEDUAMBsAgCEAQPB8ANB7AHCyAJDgkIEw0IBwAICXgFZgUJGwMFCQcBsAQCAQwEgAQJBQIFAAUCBgIJAAEGEAUBDAeABQcD0AEDUAMBsAgCEAQPB8ANB7AHCyAJCxIFCA4IBwAHA3JwBQgJBxEXAbABBAEOBYAECQUCBQAFAgYCCQABBhAFAQwHgAUHA9ABA1ADAbAIAhAEDwfADQewBwsgCQowDAgHAAbwBgwHCwQAARcBsAEFAQ0FgAQJBQIFAAUCBgIJAAEGEAUBDAeABQcD0AEDUAMBsAgCEAQPB8ANB7AHCyAJCiABDAgHAAcF4wwJBwYBAAEXAbABBQENBYAECQUDBQAFAgYCCQABBhAFAQwNAXAFBwPQAQNQAwGwCAIQBA8HwA0HsAcLIAkKMAwIBwAYxggLCQ8LIAEXAbABBQENBYAECgYCBQAFAgYCCQABBhAGAQcPAnAFBwPQAQNQAwGwCAIQBA8HwA0HsAcLIAkKMAwIBwAG0AIECQwDIAEXAbABBQENBYADDQcCBQAFAgYCCQABBhAFAQMOAnAFBwPQAQNQAwGwCAIQBA8HwA0HsAcLIAkKMAwIBwAGAbACDgsGATABFwGwAQUBDgSABAkFAgUABQIGAgkAAQYQBQEDDwJwBQcD0AEDUAMBsAgCEAQPB8ANB7AHCyAJCjAMCAcABgGwBAoJAkABFwGwAQQBCgWABAkFAwUABQIGAgkAAQYQBQEDDwJwBAkD0AEDUAMBsAgCEAQPB8ANB7AHCyAJCjAMCAcABgGwBAMGBEACBAcBwAIVBwFwBAkFAgUABQIGAgkAAQYQBQEDDwJwAg4C0AEDUAMBsAgCEAQPB8ANB7AHCyAJCjAMCAcABgGwBAMGBEAFAgXQAgYFBwFwBAkFAgQABQIGAgwDAAYQBQEDDwJwAg4D0AEDUAMBsAgCEAQPB8ANB7AHCyAJCjAMCAcABwKwBAMGBEAFBgPQAgYFBwFwBAgWAQAFAgYBDgYABhAFAQMPAnACDgPQAQNQAwGwCAIQBA8HwA0HsAcLIAkKMAwIBwAIDQwLBgQFFAIwBAMGBEAFBwTQAhYIAXAECRcBAAUCBgENBgAGEAUBAw8CcAIOA9ABA1ADAbAIAhAEDwfADQewBwsgCQowDAgHAAcGFAcbDB4JAhAEAwYEQAUHBNACBgsOagkFBg0JBgEABQIGAQ0GAAYBAAITDwJwAg4D0AEDUAMBsAgCEAQPB8ANCAABAnQDGyAJCjAMCAcABlAECAUMDgcABAMGBEAFBwTQAgYNDncWGQYQBQIGAQ0GAAgMCwQFAw8CcAIOA9ABA1ADAbAIAhAEDwfACwcUkgoLIAkKMA0IBwAGAUAEBxAFDwQCBAYEQAUHBNACBg0FcAEFCwcGAQAFAgYBDQYACx4PBgMPAnACDgPQAQNQAwGwCAIQBA8HwAoEEjEDBQQVBAkHIAkPOg4XAAcEAgEgBAcgBAkHAxRABQcE4AcPBQFiAQINDAcQBQIGAQ0GAAsuBwMPAnACDgLQAQNQAwGwCAIQBA8HwAsIVQJRMAMHKAYHDAgACAcVJAcLBRQACQ8EAAhABQcE4AkOB0YHBhcGCA8MEAUBEw0GAAcLBgQFAw8CcAELA9ABA1ADAbAIAhAEDwfACQHwYAQOCAAGIAIjCAQTBAgPBwAJQAUHBOAHCrUcEAUBAgcNBgADBAABBQIPCIAFA9ABA1ADAbAIAhAEDwewAQhAEgFgARJQBAwHAAcEAwIgAwdABAsECEAFCQTgBw0LnAsODRAFAQIHDQoFCQoXCwcPCoAGA9ABA1ADAbAIAhAEDwfACDACDQ4NAUAFCgcNC0AEDAgAFxUEBgUICgUGAhABLAoJKgQJBeAD2AUQBQECCx0HCRoPDg0PCoAGA9ABA1ADAbAIAhAEDwewAQgwBBMJB0ANCAADDAEwBA0FAAcGFAcpKBsGHA4PBgIDDA8JBALw8AAFAQIPCwkDMggODwqAAgbQAQNQAwGwCAIQBA8HsAEIMAcBAAQIQAwFEAgCMAUOEAgOrQ4KAw8MFwgMDgcC8PAQBREMC0cJCAwOCpAH0AEDUAMBsAgCEAQPB7ABCDAGCwkMBEAHDAkLCkAFDgEABtABDgMAAQcJCvDwMAUCcAYCAAoLkAUJArABA1ADAbAIAhAEDwewAQhABgsEYAcbBEAFDgEABwbFBwsKBQIJCwTw8DAFARABRQkGBQwKkAEJCAIBAqNQA8AIARAEDwewAQjwcAUOEAgKyAoPHg8ODwz7+zsNDBsNDAgJKAkfDgSgEgQJjg0FBAgGIgQSAZAICQYCBQ8HwAkGFwgHCAcDQhECARIAMgoOAwIKDt1e//+PDm0uDNDBEicEBgoJBQMQQQMKDA0JDQ8HwAoEUgUINwYJDQ4JBwIEBwYFCQ0XCwPx8fGBBgPBBwHw8AARBgcEBwIwBA8EBwMIDwwICwKQCgKwAgwHBCAjAggOAAEMCgv8/Px8DhwLrAvw8FAEFgcEAgADDAEJDA0PBwEMC4YHDAKwAg8KBBY1BgoOAAQKBgcW9/f3RwYHC6cGBwnw8HARBQQFAwUaDB8KBwoHDE08DQGQEQMPByEwAwgNAAMNBvDw8JAFwAYB8PCgAgMECwUICwUIBg8FCAwrCQMiBQqLCBYFDggCUwcJDgMGDwfw8PCAAQXACgXw8NADCQ0JAAMBDwoIAnAECAptDgkVBw8JAwQTJAkFBwQFCALw8PCAAQXACwjw8PAKCQEEAg4KvAqWBQwPBQARMAQBIAQH9JQDFQYFA/R0AwYKBAMUA3QMB/Dw8BkBBAIPCQGzogkOBQITAiAEERABAwID8oIGKwcGAgMyCAQBggEDDgkHAgQOBwIHCAIGBwIFCAYIAgMB8PDwGQEEAg8K8HAGDwVgBAIB8PCgBgkHiAcJDggFAAENBAAVABMAAQQDBvDw8CAZAQQCDwnwcAYPBWAEAgHwkAQNHASwCAw6CVoJGw4dDwQABQYAAwQAAgUEB/Dw8CAZAQQCDwrycggPBWAFAgHwkAUOHwWwBgcDFAUKBkQFCwYMLwQABQYAAwQAAgUEB/Dw8CAICQYKBg0H9HQJDARgBAHwoAQICg4FoAEKAwcLCAcNA0ECDgYFCA0PBAAFBgADBAACBQQH8PDwIAcFAwcCCwXwcAIIBAABQAMC8zMUQAQKCQ0FoAMPCggKBhFQAQ0GBQYLDwQABQYAAwQAAgUEB/Dw8CAHBAADAAsF8IADBWAGCwq3RgcGCgkGAiABFAMBoAMNA6ABDgQCBAMHBAAFBgADBAACBQQH8PDwIAUEAwcBCwbxgQQFYQgKBQYJFAYIRQwJRgoJAgYE8CADDAGgAQ4EARADBAAFBgADBAACBQQH8PDwMAMHCCX2BhnWCA4IAgEFEAEDQAYIJgkNDh0ODAXEBTQIDQGwDgYBEBQABQYAAwQAAgUEB/Dw8PCgBAXQAwwHBAAIEAIEQBQQBA0PDQ8JH5gXCAYFCAcYBwUBoAIPCQEQFAAFBgADBAACBQQH8PDw8KAEBdADDAcEAAgQAgRAFAADCwcmBRalBAYLCgkVCQVwIQUJHQMgFAAFBgADBAABBQQH8PDw8KAEBdADDAcEAAgQAgRAFAAKDPAgAwsJBRAEAjAGFwgNDg0JCgYLBgIQBAUAFgAEBQACBgQH8PDw8KAEBdADDAcEAAgQAgRABAMACwwI+QkIAwQIBRAEAgALDQsMHQYUAyAMCgYQAwoIGggJChkaBfDw8PCgBAXQAw0GBAAIEAIEQBQACwcAAeABBgAFBwUAAQQCAAYHA4ACBQIEMAEQAfDw8PDwEAQF0AIaBQAIEAEEQBQACwbwAAEFAgYDBBAEAcABBQgE8PDw8PCQBAXQAgUNBQAKFQcFQBQACwbwAAEFAgYEChUGAcABDQsB8PDw8PCQBAXQAgYNBQEKBgUICUAUAAsG8BAEAgcBJQYBwAEKAfDw8PDwoAQF0AIGDQUCCBABBQEwFAAb9QUHCgMFMAMBwAIG8PDw8PCwBAXQAgYNBQAGAQABA0AEAwAKCAJjggMLDgcAARAEAsACB/Dw8PDwsBTQAQYNBQADBAACAzACBgUECwOABQgGVwoNChYFBgcDF5YFF/Dw8PDwsAQGUxRTFQ0KBQoJBAoHNgUKDhoWZwodVAcFEBEAEQMKA7Hw8PDw8MAF+AMMrwsNDwgGDA8dHi0LAwJQBAAhIAIKBPDw8PDw8PCwA6QVBBMEBwNhYAFTBAABAvDw8PDw8PDw4AEEwAEEATAEAfDw8PDw8PDw8CADBAGgBAJACQHw8PDw8PDw8PAwBwZ0BwgEQAEEB/Dw8PDw8PDw8FCBBQgFAxQDBQgD8PDw8PDw8PDw8BACQwHw8KA="), byte => byte.charCodeAt(0));
+const artworkCanvas = document.createElement("canvas");
+artworkCanvas.width = 170;
+artworkCanvas.height = 128;
+const artContext = artworkCanvas.getContext("2d");
+
+function text(value, x, y, size, color, weight = 700, align = "left") {
+  context.font = weight + " " + size + "px system-ui, sans-serif";
+  context.textAlign = align;
+  context.textBaseline = "top";
+  context.fillStyle = color;
+  context.fillText(value, x, y);
+}
+
+function rgb565(value) {
+  return "rgb(" + [Math.round((value >> 11) * 255 / 31),
+    Math.round(((value >> 5) & 63) * 255 / 63), Math.round((value & 31) * 255 / 31)].join(",") + ")";
+}
+
+let page = "home", mode = "P3", selectedMode = mode, tab = 0, editKey = "", edited = 0;
+let brightness = 100, contrast = 75, wifi = true, priming = false;
+try { wifi = localStorage.getItem("wh-a-preview-wifi") !== "off"; } catch {}
+function toggleWifi() {
+  wifi = !wifi;
+  try { localStorage.setItem("wh-a-preview-wifi", wifi ? "on" : "off"); } catch {}
+  draw();
+}
+let calibrationStep = 0, ssid = "", dragging = null;
+const settings = { time: 30, minimum: 35, maximum: 55, p1Max: 55 };
+const programs = { P1: "Normal", P2: "Cycle", P3: "Constant temperature" };
+const hit = [];
+const clip = (value, min, max) => Math.min(max, Math.max(min, value));
+function go(next) { page = next; draw(); }
+
+function draw() {
+  hit.length = 0;
+  screen.style.filter = "brightness(" + brightness + "%)";
+  const tuned = theme.value === "tuned";
+  const mix = (from, to) => {
+    const fraction = tuned ? contrast / 100 : 0;
+    return rgb565([0,5,11].reduce((color, shift) => {
+      const mask = shift === 5 ? 63 : 31;
+      const a = (from >> shift) & mask, b = (to >> shift) & mask;
+      return color | Math.round(a + (b - a) * fraction) << shift;
+    }, 0));
+  };
+  const bg = mix(0x10c4, 0x0000);
+  const panel = rgb565(0x1947);
+  const ink = mix(0xe75e, 0xffff);
+  const caption = mix(0xadd9, 0xffff);
+  const border = mix(0x2a0a, 0xc69f);
+  const wire = mix(0x536f, 0xc618);
+  const accent = mix(0x4bf3, 0x9eff);
+  const offline = state.value === "offline";
+  const running = state.value === "running";
+  context.fillStyle = bg;
+  context.fillRect(0, 0, 480, 320);
+
+  function segment(x, y, endX, endY, dashed = false) {
+    context.strokeStyle = wire;
+    context.setLineDash(dashed ? [3, 3] : []);
+    context.beginPath();
+    context.moveTo(x + .5, y + .5);
+    context.lineTo(endX + .5, endY + .5);
+    context.stroke();
+    context.setLineDash([]);
+  }
+  function box(x, y, width, height, radius, fill, stroke) {
+    context.beginPath();
+    context.roundRect(x + .5, y + .5, width - 1, height - 1, radius);
+    context.fillStyle = fill;
+    context.fill();
+    context.strokeStyle = stroke;
+    context.stroke();
+  }
+
+  function button(x,y,w,h,title,action,selected = false) {
+    box(x,y,w,h,5,panel,action ? accent : border);
+    text(title,x+w/2,y+7,15,selected ? accent : action ? ink : caption,700,"center");
+    if (action) hit.push({x,y,w,h,action});
+  }
+  function title(value) {
+    text(value,12,4,19,ink);
+    context.fillStyle = accent;
+    context.fillRect(0,32,480,1);
+  }
+  const back = (next, label = "Back") => button(12,280,456,32,label,() => go(next));
+  function edit(key) { editKey = key; edited = settings[key]; go("edit"); }
+  function slider(y,label,value,min,apply) {
+    text(label + "  " + value + "%",24,y,18,ink);
+    const knob = 32 + 416 * (value - min) / (100 - min);
+    context.fillStyle = border;
+    context.fillRect(32,y+39,417,4);
+    context.fillStyle = accent;
+    context.fillRect(32,y+39,knob-31,4);
+    context.beginPath();
+    context.arc(knob,y+41,9,0,Math.PI*2);
+    context.fillStyle = ink;
+    context.fill();
+    hit.push({x:22,y:y+28,w:436,h:30,slide:(x) => {
+      apply(Math.round(min + clip((x - 32) / 416,0,1) * (100 - min)));
+      draw();
+    }});
+  }
+
+  if (page === "settings") {
+    title("Settings");
+    button(12,44,220,32,mode+" - "+programs[mode],offline?null:() => { selectedMode = mode; go("program"); });
+    button(240,44,110,32,mode==="P1"?"Time "+settings.time+"m":"Min "+settings.minimum+"C",offline?null:() => edit(mode==="P1"?"time":"minimum"));
+    button(358,44,110,32,"Max "+settings[mode==="P1"?"p1Max":"maximum"]+"C",offline?null:() => edit(mode==="P1"?"p1Max":"maximum"));
+    button(12,86,456,32,"Live data",() => { tab = 0; go("details"); });
+    button(12,128,456,32,priming?"Stop fuel priming":"Start fuel priming (2 min)",offline?null:() => { priming = !priming; draw(); });
+    button(12,170,456,32,wifi?"Turn Wi-Fi off":"Turn Wi-Fi on",toggleWifi);
+    button(12,212,456,32,"Display Settings",() => go("display"));
+    back("home");
+  } else if (page === "display") {
+    title("Display Settings");
+    slider(55,"Brightness",brightness,10,value => { brightness = value; });
+    slider(130,"Contrast",contrast,0,value => { contrast = value; theme.value = "tuned"; });
+    button(12,212,456,32,"Calibrate touch",() => { calibrationStep = 0; go("calibration"); });
+    back("settings");
+  } else if (page === "calibration") {
+    title("Touch calibration");
+    text("Tap each cross in this simulation",90,39,14,ink);
+    const [x,y] = [[24,60],[456,60],[24,280],[240,170]][calibrationStep];
+    segment(x-12,y,x+12,y);
+    segment(x,y-12,x,y+12);
+    hit.push({x:x-18,y:y-18,w:36,h:36,action:() => ++calibrationStep === 4 ? go("display") : draw()});
+    button(340,280,128,32,"Cancel",() => go("display"));
+  } else if (page === "program") {
+    title("Select program");
+    Object.keys(programs).forEach((value,i) => button(12,52+i*48,456,32,value+" - "+programs[value],() => {
+      selectedMode = value; draw();
+    },selectedMode === value));
+    button(12,240,456,32,"Apply",() => { mode = selectedMode; go("settings"); });
+    back("settings");
+  } else if (page === "edit") {
+    const isTime = editKey === "time";
+    title({time:"P1 heating time",p1Max:"P1 maximum temperature",minimum:"P2/P3 minimum temperature",maximum:"P2/P3 maximum temperature"}[editKey]);
+    text(edited+(isTime?" min":" C"),240,127,30,ink,800,"center");
+    const adjust = direction => {
+      edited = clip(edited + direction * (isTime?10:1),isTime?10:editKey==="maximum"?settings.minimum:30,isTime?90:editKey==="minimum"?settings.maximum:85);
+      draw();
+    };
+    button(20,134,90,32,"−",() => adjust(-1));
+    button(370,134,90,32,"+",() => adjust(1));
+    button(12,240,456,32,"Apply",() => { settings[editKey] = edited; go("settings"); });
+    back("settings");
+  } else if (page === "start") {
+    title("Confirm heater start");
+    text("Start heater in "+mode+"?",240,90,22,ink,700,"center");
+    button(12,240,456,32,"START",() => { state.value = "running"; go("home"); });
+    back("home","Cancel");
+  } else if (page === "details") {
+    title("Live data");
+    ["Sensors","Heater","Bus","Outputs"].forEach((label,i) => button(12+i*116,40,108,32,label,() => { tab = i; draw(); },tab === i));
+    const rows = [
+      [["Supply","12.8 V"],["Flow","56.1 C"],["Return","48.3 C"],["Exhaust","124 C"],["Tank level / volume","72 % / 7.2 L"]],
+      [["Program",mode],["State",offline?"Unavailable":running?"Running":"Standby"],["Heating time",mode==="P1"?settings.time+" min":"--"]],
+      [["Heater",offline?"Disconnected":"Connected"],["Wi-Fi",wifi?"Enabled":"Off"],["MQTT",wifi?"Connected":"Offline"]],
+      [["Blower",running?"4280 rpm":"0 rpm"],["Dosing pump",running?"2.4 Hz":"0 Hz"],["Water pump",running?"On":"Off"]]
+    ][tab];
+    rows.forEach(([key,value],i) => {
+      text(key,16,84+i*28,15,caption);
+      text(value,464,84+i*28,15,ink,700,"right");
+    });
+    back("settings");
+  } else if (page === "wifi") {
+    title("Wi-Fi networks");
+    text("Sample networks",12,40,15,caption);
+    ["Workshop Wi-Fi","Guest Wi-Fi"].forEach((name,i) => button(12,68+i*40,456,32,name,() => { ssid = name; go("wifi-password"); }));
+    button(170,232,140,32,"Scan",draw);
+    back("home");
+  } else if (page === "wifi-password") {
+    title("Wi-Fi password");
+    text(ssid,12,58,18,ink);
+    button(12,236,456,32,"Enter sample password and connect",() => {
+      if (window.prompt("Simulated Wi-Fi password") !== null) { wifi = true; go("home"); }
+    });
+    back("wifi");
+  }
+  if (page !== "home") return;
+  const artColor = offline ? 0x95d8 : tuned ? 0xd71d : 0xb63a;
+  const channels = rgb565(artColor).match(/\d+/g).map(Number);
+  const img = artContext.createImageData(170, 128);
+  let pixel = 0;
+  for (const byte of artwork) {
+    for (let count = 0; count <= (byte >> 4) && pixel < img.width * img.height; count++, pixel++) {
+      const offset = pixel * 4;
+      img.data.set(channels, offset);
+      img.data[offset + 3] = (byte & 15) * 17;
+    }
+  }
+  artContext.putImageData(img, 0, 0);
+  context.drawImage(artworkCanvas, 155, 80);
+  segment(358,64,346,64,true);
+  segment(346,64,346,84,true);
+  segment(346,84,233,84,true);
+  segment(233,84,233,100,true);
+  segment(358,110,340,110,true);
+  segment(340,110,340,94,true);
+  segment(340,94,249,94,true);
+  segment(249,94,249,100,true);
+  segment(122,110,132,110);
+  segment(132,110,132,125);
+  segment(132,125,219,125);
+  segment(122,156,136,156);
+  segment(136,156,136,147);
+  segment(136,147,219,147);
+  segment(358,156,348,156);
+  segment(348,156,348,116);
+  segment(348,116,310,116);
+  segment(122,202,130,202);
+  segment(130,202,130,237);
+  segment(130,237,144,237);
+  segment(358,202,350,202);
+  segment(350,202,350,237);
+  segment(350,237,337,237);
+  segment(264,207,264,218);
+  segment(264,218,240,218);
+  segment(240,218,240,226);
+
+  function pump(x, y, color) {
+    box(x, y, 22, 10, 3, bg, color);
+    context.fillStyle = color;
+    for (const dx of [5, 17]) context.fillRect(x + dx, y + 1, 1, 9);
+    context.fillRect(x - 6, y + 5, 6, 1);
+    context.fillRect(x + 22, y + 5, 6, 1);
+  }
+  pump(144, 232, rgb565(0xdd8b));
+  pump(315, 232, rgb565(0x657a));
+
+  const networkColor = wifi ? rgb565(0x5eac) : caption;
+  context.strokeStyle = networkColor;
+  for (const radius of [6, 12, 18]) {
+    context.beginPath();
+    context.arc(24, 24, radius, -Math.PI * .75, -Math.PI * .25);
+    context.stroke();
+  }
+  context.fillStyle = networkColor;
+  context.fillRect(23, 23, 3, 3);
+  text("MQTT", 48, 9, 10, networkColor);
+  const summary = offline ? "Heater offline" : (running ? "Running" : "Standby") + " / " + mode + (mode === "P1" ? "   " + settings.time + " min / Max " + settings.p1Max + " C" : "   Min " + settings.minimum + " C / Max " + settings.maximum + " C");
+  text(summary, 254, 8, 13, offline ? "#ff655f" : caption, 600, "center");
+  text("⚙", 450, 1, 26, ink, 700, "center");
+  context.fillStyle = accent;
+  context.fillRect(0, 32, 480, 1);
+
+  function tile(x, y, title, value, unit) {
+    box(x, y, 110, 40, 5, panel, border);
+    text(title, x + 8, y + 3, 12, caption, 600);
+    text(value, x + 8, y + 18, 18, ink, tuned ? 750 : 650);
+    text(unit, x + 102, y + 22, 12, caption, 600, "right");
+  }
+
+  tile(12, 44, "Supply", offline ? "--" : "12.8", "V");
+  tile(12, 90, "Internal 1", offline ? "--" : "57.2", "C");
+  tile(12, 136, "Internal 2", offline ? "--" : "51.4", "C");
+  tile(12, 182, "Dosing pump", offline ? "--" : running ? "2.4" : "0.0", "Hz");
+  tile(358, 44, "Flow", "56.1", "C");
+  tile(358, 90, "Return", "48.3", "C");
+  tile(358, 136, "Blower", offline ? "--" : running ? "4280" : "0", "rpm");
+  tile(358, 182, "Water pump", offline ? "--" : running ? "On" : "Off", "");
+  tile(185, 40, "Tank level", "72", "%");
+  box(192, 226, 96, 30, 5, panel, border);
+  text("Exhaust", 200, 234, 12, caption, 600);
+  text(offline ? "--" : "124", 249, 230, 15, ink);
+  text("C", 277, 238, 10, caption);
+  hit.push({x:426,y:0,w:54,h:34,action:() => go("settings")});
+  hit.push({x:0,y:0,w:44,h:34,action:() => { if (wifi) go("wifi"); else go("settings"); }});
+  button(12,280,456,32,offline?"Send STOP (status unknown)":running?"Stop heater":"Start heater",() => {
+    if (offline) return;
+    if (running) { state.value = "stopped"; draw(); }
+    else go("start");
+  });
+}
+
+function pointerPosition(event) {
+  const bounds = screen.getBoundingClientRect();
+  return {
+    x:(event.clientX - bounds.left) * screen.width / bounds.width,
+    y:(event.clientY - bounds.top) * screen.height / bounds.height
+  };
+}
+
+screen.addEventListener("pointerdown", event => {
+  const {x,y} = pointerPosition(event);
+  const control = hit.find(area => x >= area.x && x <= area.x+area.w && y >= area.y && y <= area.y+area.h);
+  if (!control) return;
+  if (control.slide) {
+    dragging = control.slide;
+    screen.setPointerCapture(event.pointerId);
+    dragging(x);
+  } else control.action();
+});
+screen.addEventListener("pointermove", event => {
+  if (dragging) dragging(pointerPosition(event).x);
+});
+screen.addEventListener("pointerup", () => { dragging = null; });
+screen.addEventListener("pointercancel", () => { dragging = null; });
+theme.addEventListener("change", draw);
+state.addEventListener("change", draw);
+document.getElementById("actual").addEventListener("change", event => screen.classList.toggle("actual-size", event.target.checked));
+draw();
+</script>
+</body>
+</html>

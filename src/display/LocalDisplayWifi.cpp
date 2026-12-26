@@ -4,9 +4,9 @@
 #include <WiFi.h>
 using LocalTouch::Rect;
 void LocalDisplay::startWifiScan(){
-    if(primingLocked())return;
+    if(primingLocked() || !network->wifiEnabled())return;
     wifiPassword="";wifiJoining=false;wifiOffset=0;wifiNetworks.clear();wifiScanJson="";
-    network->setWifiEnabled(true);displayWifiScanStart();wifiScanning=true;wifiScanStarted=millis();
+    displayWifiScanStart();wifiScanning=true;wifiScanStarted=millis();
     message="Scanning...";changePage(WifiList);
 }
 void LocalDisplay::drawWifi(){

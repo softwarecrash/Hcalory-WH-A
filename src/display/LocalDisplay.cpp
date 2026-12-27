@@ -291,13 +291,14 @@ void LocalDisplay::draw() {
         auto output=[&](const char *name,const char *rate,const char *defaultUnit,int digits,String &unit){
             unit=defaultUnit;const auto a=status["actuators"][name];
             if(String(a["mapping"]|"unassigned")!="mapped")return String("--");
+            if(!a["raw"].isNull()){unit="raw";return number(a["raw"],"");}
             if(rate&&!a[rate].isNull())return number(a[rate],"",digits);
             if(!a["percent"].isNull()){unit="%";return number(a["percent"],"",0);}
             unit="";return a["running"].isNull()?String("--"):String(a["running"].as<bool>()?"On":"Off");
         };
         String unit;String value=output("blower","rpm","rpm",0,unit);metricTile(6,358,136,"Blower",value,unit);
         value=output("dosing_pump","hz","Hz",1,unit);metricTile(3,12,182,"Dosing pump",value,unit);
-        value=output("circulation_pump",nullptr,"",0,unit);metricTile(7,358,182,"Water pump",value,unit);
+        value=output("circulation_pump",nullptr,"",0,unit);metricTile(7,358,182,"Water pump*",value,unit);
         const String exhaust=number(status["exhaust_temperature_c"],"");
         if(slots[8]!=exhaust){
             slots[8]=exhaust;lcd.fillRoundRect(192,226,96,30,5,panelColor);lcd.drawRoundRect(192,226,96,30,5,border);
@@ -422,15 +423,13 @@ void LocalDisplay::drawDetails() {
         auto output=[&](const char *name,const char *field,const char *unit){
             const auto a=status["actuators"][name];if(String(a["mapping"]|"unassigned")!="mapped")return String("Unassigned");
             const auto value=a[field];if(value.isNull())return String("--");
-            if(String(field)=="running")return String(value.as<bool>()?"On":"Off");return number(value,unit,1);
+            if(String(field)=="running")return String(value.as<bool>()?"On":"Off");return number(value,unit,String(field)=="raw"?0:1);
         };
         row(0,"Blower running",output("blower","running",""));
-        const String blower=output("blower","rpm"," rpm");
-        row(1,"Blower rpm / %",blower=="Unassigned"?blower:blower+" / "+output("blower","percent"," %"));
+        row(1,"Blower raw (byte 13)",output("blower","raw",""));
         row(2,"Dosing pump running",output("dosing_pump","running",""));
-        const String dose=output("dosing_pump","hz"," Hz");
-        row(3,"Dosing pump Hz / %",dose=="Unassigned"?dose:dose+" / "+output("dosing_pump","percent"," %"));
-        row(4,"Circulation pump",output("circulation_pump","running",""));
+        row(3,"Dosing pump raw (byte 11)",output("dosing_pump","raw",""));
+        row(4,"Water pump (inferred)",output("circulation_pump","running",""));
         const int positions[]={2,11,13,15,17};
         for(int i=0;i<5;++i)row(5+i,"Byte "+String(positions[i]),rawByte(positions[i]));
         label(26,12,240,456,14,"State byte 3: "+rawByte(3),1,muted);

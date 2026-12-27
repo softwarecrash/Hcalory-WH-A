@@ -315,8 +315,9 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     doc["exhaust_temperature_experimental"] = true;
     doc["state_raw"] = f[3];
     doc["heater_state"] = f[3] == 0xF0 ? "Idle" : f[3] == 0xF4 ? "Fuel priming" : f[3] == 0xF2 ? "Starting" :
-                            WhA::faultMessage(f[3]) ? "Fault" : "Unknown";
+                            f[3] == 0xF3 ? "Active" : WhA::faultMessage(f[3]) ? "Fault" : "Unknown";
     if (f[3] == 0xF0) doc["heater_running"] = false;
+    else if (f[3] == 0xF3) doc["heater_running"] = true;
     if (f[4] <= 2) { char mode[3] = {'P', static_cast<char>('1' + f[4]), 0}; doc["mode"] = mode; }
     doc["heating_time_minutes"] = f[8];
     doc["p1_max_temperature_c"] = f[16];

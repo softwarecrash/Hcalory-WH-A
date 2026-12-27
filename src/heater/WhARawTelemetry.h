@@ -14,9 +14,28 @@ inline void writeRawTelemetry(JsonDocument &doc,const uint8_t *frame,bool fresh)
         if(name[0]=='b'){a["rpm"]=nullptr;a["percent"]=nullptr;}
         if(name[0]=='d'){a["hz"]=nullptr;a["percent"]=nullptr;}
     }
+    JsonObject blower=actuators["blower"];
+    JsonObject dosing=actuators["dosing_pump"];
+    JsonObject circulation=actuators["circulation_pump"];
+    circulation["mapping"]="mapped";
+    circulation["source"]="inferred_heater_state";
+    blower["mapping"]="mapped";
+    dosing["mapping"]="mapped";
+    blower["raw"]=nullptr;
+    dosing["raw"]=nullptr;
     for(uint8_t position:observedBytes){char key[16];snprintf(key,sizeof key,"raw_byte_%u",position);doc[key]=nullptr;}
     doc["raw_telemetry"]=nullptr;
     if(!fresh||!frame)return;
+    blower["raw"]=frame[13];
+    dosing["raw"]=frame[11];
+
+    // The circulation pump is assumed to follow the observed startup states.
+    switch (frame[3]) {
+        case 0xF0: circulation["running"]=false; break;
+        case 0xF2:
+        case 0xF3: circulation["running"]=true; break;
+        default: break;
+    }
     JsonObject raw=doc["raw_telemetry"].to<JsonObject>();
     JsonArray bytes=raw["bytes"].to<JsonArray>();for(int i=0;i<20;++i)bytes.add(frame[i]);
     JsonObject fields=raw["observed_fields"].to<JsonObject>();

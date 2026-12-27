@@ -1,4 +1,4 @@
-﻿const field = (id) => document.getElementById(id);
+const field = (id) => document.getElementById(id);
 const unavailable = "Unavailable";
 let liveStatus = {};
 let lastWebSuccess = 0;
@@ -43,14 +43,12 @@ function render(status, demo = false) {
     if (actuator?.mapping !== "mapped") return "Unassigned";
     if (!connected || actuator[key] === null || actuator[key] === undefined) return unavailable;
     if (key === "running") return actuator[key] === true ? "On" : actuator[key] === false ? "Off" : unavailable;
-    return Number.isFinite(actuator[key]) ? actuator[key].toFixed(1) + unit : unavailable;
+    return Number.isFinite(actuator[key]) ? actuator[key].toFixed(key === "raw" ? 0 : 1) + unit : unavailable;
   };
   field("blower-running").textContent = output("blower", "running");
-  field("blower-speed").textContent = status.actuators?.blower?.mapping === "mapped"
-    ? output("blower", "rpm", " rpm") + " / " + output("blower", "percent", " %") : "Unassigned";
+  field("blower-speed").textContent = output("blower", "raw");
   field("dosing-running").textContent = output("dosing_pump", "running");
-  field("dosing-rate").textContent = status.actuators?.dosing_pump?.mapping === "mapped"
-    ? output("dosing_pump", "hz", " Hz") + " / " + output("dosing_pump", "percent", " %") : "Unassigned";
+  field("dosing-rate").textContent = output("dosing_pump", "raw");
   field("circulation-running").textContent = output("circulation_pump", "running");
   for (const byte of [2, 3, 11, 13, 15, 17]) {
     const value = status["raw_byte_" + byte];

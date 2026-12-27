@@ -284,7 +284,7 @@ void LocalDisplay::draw() {
             metricTile(10,185,40,"Tank level",number(status["tank_level_percent"],""),"%");
         }
         metricTile(0,12,44,"Supply",number(status["supply_voltage_v"],"",1),"V");
-        metricTile(1,12,90,"Internal 1",number(status["sensor_byte7_temperature_c"],"",1),"C");
+        metricTile(1,12,90,"Water temp",number(status["current_temperature_c"],"",1),"C");
         metricTile(2,12,136,"Internal 2",number(status["sensor_byte12_temperature_c"],"",1),"C");
         metricTile(4,358,44,"Flow",number(status["flow_temperature_c"],"",1),"C");
         metricTile(5,358,90,"Return",number(status["return_temperature_c"],"",1),"C");
@@ -381,7 +381,7 @@ void LocalDisplay::drawDetails() {
     if(detailTab==0){
         row(0,"Supply voltage",n("supply_voltage_v"," V",2));
         row(1,"Exhaust / raw",n("exhaust_temperature_c"," C")+" / "+n("exhaust_raw"));
-        row(2,"Internal 1 (T7) / raw",n("sensor_byte7_temperature_c"," C",1)+" / "+n("sensor_byte7_raw"));
+        row(2,"Water temp (T7) / raw",n("sensor_byte7_temperature_c"," C",1)+" / "+n("sensor_byte7_raw"));
         row(3,"Internal 2 (T12) / raw",n("sensor_byte12_temperature_c"," C",1)+" / "+n("sensor_byte12_raw"));
         row(4,"Current temperature",n("current_temperature_c"," C",1));
         row(5,"Flow temperature",n("flow_temperature_c"," C",1));

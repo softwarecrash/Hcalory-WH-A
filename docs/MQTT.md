@@ -41,7 +41,8 @@ The telemetry schema is deliberately limited to user-facing values:
 | `max_temperature_c` | Maximum for the active program |
 | `supply_voltage_v` | Heater supply voltage |
 | `exhaust_temperature_c` | Provisional exhaust temperature curve |
-| `internal_1_temperature_c`, `internal_2_temperature_c` | Provisional internal Celsius estimates (raw minus 50) |
+| `internal_1_temperature_c` | Heater water temperature shown by the original controller (byte 7 minus 50) |
+| `internal_2_temperature_c` | Provisional internal Celsius estimate (byte 12 minus 50) |
 | `flow_temperature_c`, `return_temperature_c` | Independent external DS18B20 readings |
 | `heater_state` | Textual operating state |
 | `fault` | E-code, `None` when no known active fault, or null when unknown |
@@ -49,7 +50,7 @@ The telemetry schema is deliberately limited to user-facing values:
 
 For example, `<prefix>/status/power` carries `true`, `false` or `null`; `<prefix>/status/max_temperature_c` carries the active maximum. The JSON option uses these same fields and no additional diagnostics.
 
-Unknown/stale values are `null`, never an invented zero/off. Power is false for observed idle/priming/known faults, true for the observed starting state (or a decoded running flag), and null for unreachable or unmapped states. On does not prove successful combustion. The exact sensor assignment of Internal 1/2 and the factory exhaust conversion remain unconfirmed.
+Unknown/stale values are `null`, never an invented zero/off. Power is false for observed idle/priming/known faults, true for the observed starting state (or a decoded running flag), and null for unreachable or unmapped states. On does not prove successful combustion. The physical location of Internal 2 and the factory exhaust conversion remain unconfirmed.
 
 RX/TX/NSLP pins, bus counters, individual raw-byte fields, actuator placeholders, internal IDs and power/settings command structures are not published. They remain available through the web/USB diagnostics. Actuator telemetry can be added after a verified mapping exists.
 

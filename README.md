@@ -107,7 +107,7 @@ On the touchscreen, priming is under the settings gear. The button shows remaini
 
 Some measurements are still being identified:
 
-- **Internal 1 / Internal 2:** provisional Celsius estimate (raw minus 50); exact sensor assignment unconfirmed.
+- **Heater water temperature:** byte 7 minus 50, matched against the original controller display. **Internal 2:** provisional byte 12 minus 50 estimate.
 - **Exhaust temperature:** estimated using an empirical sensor curve, not a verified factory conversion.
 - **Blower, dosing pump and water pump telemetry:** unavailable until their fields are identified.
 - **Remaining runtime:** unavailable until its field is established.

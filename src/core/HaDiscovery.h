@@ -11,7 +11,7 @@ const Entity entities[] = {
     {"sensor","tank_volume","Tank contents (estimated)","tank_volume_l","L",nullptr,0,0,0},
     {"sensor","voltage","Supply voltage","supply_voltage_v","V",nullptr,0,0,0},
     {"sensor","exhaust","Exhaust temperature (experimental)","exhaust_temperature_c","°C",nullptr,0,0,0},
-    {"sensor","byte7","Internal 1 temperature (experimental)","internal_1_temperature_c","°C",nullptr,0,0,0},
+    {"sensor","byte7","Heater water temperature","internal_1_temperature_c","°C",nullptr,0,0,0},
     {"sensor","byte12","Internal 2 temperature (experimental)","internal_2_temperature_c","°C",nullptr,0,0,0},
     {"sensor","state","Heater state","heater_state",nullptr,nullptr,0,0,0},
     {"sensor","fault","Fault","fault",nullptr,nullptr,0,0,0},

@@ -304,10 +304,12 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     }
     if (!connected) return;
     const uint8_t *f = s.frame;
-    // Provisional calibration from cold and warm comparisons with the external probes.
+    // Byte 7 matches the original controller display. Byte 12 remains provisional.
     doc["sensor_byte7_raw"] = f[7];
     doc["sensor_byte12_raw"] = f[12];
-    doc["sensor_byte7_temperature_c"] = int(f[7]) - 50;
+    const int waterTemperatureC = int(f[7]) - 50;
+    doc["current_temperature_c"] = waterTemperatureC;
+    doc["sensor_byte7_temperature_c"] = waterTemperatureC;
     doc["sensor_byte12_temperature_c"] = int(f[12]) - 50;
     doc["supply_voltage_v"] = f[6] + f[5] / 100.0;
     doc["exhaust_raw"] = f[14];

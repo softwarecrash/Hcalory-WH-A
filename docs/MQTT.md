@@ -34,7 +34,7 @@ The telemetry schema is deliberately limited to user-facing values:
 | Field | Meaning |
 |---|---|
 | `heater_connected` | Fresh heater communication |
-| `power` | Observed on/off state; starting phase counts as on |
+| `power` | Observed on/off state. Starting counts as on and confirmed cooldown counts as off. |
 | `mode` | P1 / P2 / P3 |
 | `heating_time_minutes` | P1 runtime setting |
 | `min_temperature_c` | Shared P2/P3 minimum; null in P1 |
@@ -43,18 +43,20 @@ The telemetry schema is deliberately limited to user-facing values:
 | `exhaust_temperature_c` | Provisional exhaust temperature curve |
 | `internal_1_temperature_c` | Heater water temperature shown by the original controller (byte 7 minus 50) |
 | `internal_2_temperature_c` | Provisional internal Celsius estimate (byte 12 minus 50) |
-| `flow_temperature_c`, `return_temperature_c` | Independent external DS18B20 readings |
+| `flow_temperature_c`, `return_temperature_c` | Independent external DS18B20 readings rounded to one decimal place |
 | `heater_state` | Textual operating state |
 | `fault` | E-code, `None` when no known active fault, or null when unknown |
 | `tank_level_percent`, `tank_distance_cm`, `tank_volume_l` | Optional tank measurements |
 
 For example, `<prefix>/status/power` carries `true`, `false` or `null`; `<prefix>/status/max_temperature_c` carries the active maximum. The JSON option uses these same fields and no additional diagnostics.
 
-Unknown/stale values are `null`, never an invented zero/off. Power is false for observed idle/priming/known faults, true for the observed starting state (or a decoded running flag), and null for unreachable or unmapped states. On does not prove successful combustion. The physical location of Internal 2 and the factory exhaust conversion remain unconfirmed.
+Unknown/stale values are `null`, never an invented zero/off. Power is false for observed idle/cooldown/priming/known faults, true for the observed starting state (or a decoded running flag), and null for unreachable or unmapped states. On does not prove successful combustion. The physical location of Internal 2 and the factory exhaust conversion remain unconfirmed.
 
 RX/TX/NSLP pins, bus counters, individual raw-byte fields, actuator placeholders, internal IDs and power/settings command structures are not published. They remain available through the web/USB diagnostics. Actuator telemetry can be added after a verified mapping exists.
 
 Changes are sampled at most once per second; unchanged values refresh at the configured heartbeat (default 30 seconds). Scalar publications drain in small batches to leave room for heater handling and commands. The retained bridge availability topic `<prefix>/availability` uses `online` / `offline` (Last Will, 15-second keepalive).
+
+The retained topic `<prefix>/ip` holds the bridge IP address as a plain string. It is published on broker connection and when the address changes, independently of the telemetry format. Use availability to check whether the device is online.
 
 ## Home Assistant
 

@@ -8,10 +8,11 @@
 #include "core/TankSensor.h"
 #include "core/MqttRawFrames.h"
 class TemperatureSensors;
+class WiFiManager;
 
 class HeaterMqtt {
 public:
-    void begin(Settings &settings, WhAHeater &heater, TankSensor &tank,TemperatureSensors *temperatures=nullptr);
+    void begin(Settings &settings, WhAHeater &heater, TankSensor &tank, const WiFiManager &network, TemperatureSensors *temperatures=nullptr);
     void loop(bool networkReady);
     bool connected() const { return client.connected(); }
     bool configured() const { return enabled; }
@@ -30,7 +31,8 @@ private:
     bool enabled=false, discovery=false, hadNetwork=false,jsonMode=false;
     uint32_t lastConnect=0, lastSample=0, lastPublish=0, heartbeatMs=30000, discoveryAt=0;
     int discoveryIndex=-1,discoveryCleanup=0;
-    String lastState;
+    const WiFiManager *network = nullptr;
+    String lastState, lastPublishedIp;
     JsonDocument scalarPublished,scalarPending;
     MqttRaw::Frames rawFrames;
     uint32_t rawGeneration=0;

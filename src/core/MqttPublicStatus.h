@@ -20,7 +20,7 @@ inline void build(JsonVariantConst raw,JsonDocument &out){
         const int state=raw["state_raw"]|-1;
         if(raw["heater_running"].is<bool>())out["power"]=raw["heater_running"].as<bool>();
         else if(state==0xF2)out["power"]=true; // starting phase, not proof of combustion
-        else if(state==0xF0||state==0xF4||(state>=1&&state<=9))out["power"]=false;
+        else if(state==0xF0||state==0xF1||state==0xF4||(state>=1&&state<=9))out["power"]=false;
     }
 }
 }

@@ -15,19 +15,16 @@ inline void writeRawTelemetry(JsonDocument &doc,const uint8_t *frame,bool fresh)
         if(name[0]=='d'){a["hz"]=nullptr;a["percent"]=nullptr;}
     }
     JsonObject blower=actuators["blower"];
-    JsonObject dosing=actuators["dosing_pump"];
     JsonObject circulation=actuators["circulation_pump"];
     circulation["mapping"]="mapped";
     circulation["source"]="inferred_heater_state";
     blower["mapping"]="mapped";
-    dosing["mapping"]="mapped";
     blower["raw"]=nullptr;
-    dosing["raw"]=nullptr;
     for(uint8_t position:observedBytes){char key[16];snprintf(key,sizeof key,"raw_byte_%u",position);doc[key]=nullptr;}
     doc["raw_telemetry"]=nullptr;
     if(!fresh||!frame)return;
     blower["raw"]=frame[13];
-    dosing["raw"]=frame[11];
+    if (frame[13] <= 100) blower["percent"]=frame[13];
 
     // The circulation pump is assumed to follow the observed startup states.
     switch (frame[3]) {

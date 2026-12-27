@@ -48,7 +48,7 @@ struct PowerCommand {
     }
     void observe(const uint8_t *f, uint32_t now) {
         if (stage == Sent && f[0] == 0xEA && f[1] == code &&
-            ((code == 0xA1 && f[3] == 0xF2) || (code == 0xA0 && f[3] == 0xF0))) {
+            ((code == 0xA1 && f[3] == 0xF2) || (code == 0xA0 && (f[3] == 0xF0 || f[3] == 0xF1)))) {
             stage = Confirmed; changedAt = now;
         }
     }

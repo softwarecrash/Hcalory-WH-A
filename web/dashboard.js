@@ -43,30 +43,14 @@ function render(status, demo = false) {
     if (actuator?.mapping !== "mapped") return "Unassigned";
     if (!connected || actuator[key] === null || actuator[key] === undefined) return unavailable;
     if (key === "running") return actuator[key] === true ? "On" : actuator[key] === false ? "Off" : unavailable;
-    return Number.isFinite(actuator[key]) ? actuator[key].toFixed(key === "raw" ? 0 : 1) + unit : unavailable;
+    return Number.isFinite(actuator[key]) ? actuator[key].toFixed(key === "percent" ? 0 : 1) + unit : unavailable;
   };
-  field("blower-running").textContent = output("blower", "running");
-  field("blower-speed").textContent = output("blower", "raw");
-  field("dosing-running").textContent = output("dosing_pump", "running");
-  field("dosing-rate").textContent = output("dosing_pump", "raw");
+  field("blower-speed").textContent = output("blower", "percent", " %");
   field("circulation-running").textContent = output("circulation_pump", "running");
-  for (const byte of [2, 3, 11, 13, 15, 17]) {
-    const value = status["raw_byte_" + byte];
-    field("raw-byte-" + byte).textContent = connected && Number.isInteger(value) && value >= 0 && value <= 255
-      ? "0x" + value.toString(16).toUpperCase().padStart(2, "0") + " / " + value + " / " + value.toString(2).padStart(8, "0") : unavailable;
-  }
-  const bytes = status.raw_telemetry?.bytes;
-  field("raw-frame").textContent = connected && Array.isArray(bytes) && bytes.length === 20
-    ? [bytes.slice(0, 10), bytes.slice(10)].map(part => part.map(v => v.toString(16).toUpperCase().padStart(2, "0")).join(" ")).join("\n") : unavailable;
   field("connection").textContent = demo ? "Demo data" : connected ? "Heater connected" : "Heater data unavailable";
   field("voltage").textContent = connected && Number.isFinite(status.supply_voltage_v) ? status.supply_voltage_v.toFixed(2) + " V" : unavailable;
   field("exhaust").textContent = connected && Number.isFinite(status.exhaust_temperature_c) ? status.exhaust_temperature_c.toFixed(0) + " \u00b0C" : unavailable;
-  for (const byte of [7, 12]) {
-    const value = status["sensor_byte" + byte + "_temperature_c"];
-    const raw = status["sensor_byte" + byte + "_raw"];
-    field("sensor-byte" + byte).textContent = connected && Number.isFinite(value)
-      ? temperature(value) + (Number.isFinite(raw) ? " (raw " + raw + ")" : "") : unavailable;
-  }
+  field("internal-temperature-2").textContent = temperature(connected ? status.sensor_byte12_temperature_c : null);
   field("current").textContent = temperature(connected ? status.current_temperature_c : null);
   field("mode").textContent = mode ? mode + " · " + modeNames[mode] : unavailable;
   const editable = demo || (status.can_settings === true && !settingsSubmitting);
@@ -78,13 +62,15 @@ function render(status, demo = false) {
     : connected && status.heater_running === false ? "Stopped" : unavailable;
   if (!demo) liveStatus = status;
   const stopping = demo ? running : wantsStop(status);
-  field("power-button").disabled = demo ? false : powerSubmitting || !(stopping ? status.can_stop : status.can_start);
-  field("power-button").textContent = stopping ? "Stop heater" : "Start heater";
+  const cooling = !demo && connected && status.cooldown === true;
+  field("power-button").disabled = cooling || (!demo && (powerSubmitting || !(stopping ? status.can_stop : status.can_start)));
+  field("power-button").textContent = cooling ? "Cooling down…" : stopping ? "Stop heater" : "Start heater";
   field("power-button").title = demo ? "" : status.control_reason || "";
   if (!demo && status.power_command?.id === powerCommandId) {
     const messages = {
       queued: "Power command queued.", awaiting_reply: "Waiting for heater acknowledgement...",
-      confirmed: status.power_command.power === "on" ? "Start acknowledged by heater." : "Stop acknowledged by heater.",
+      confirmed: status.power_command.power === "on" ? "Start acknowledged by heater."
+        : cooling ? "Stop acknowledged. Cooling down…" : "Stop acknowledged by heater.",
       unconfirmed: "No matching acknowledgement. Check heater state before retrying.",
       expired_without_sending: "Command expired without sending.", write_failed: "Command transmission failed."
     };
@@ -158,8 +144,6 @@ if (Object.hasOwn(modeNames, demoMode)) {
     current_temperature_c: 42.5,
     supply_voltage_v: 12.38,
     exhaust_temperature_c: 25,
-    sensor_byte7_raw: 73, sensor_byte12_raw: 73,
-    sensor_byte7_temperature_c: 73 - 50,
     sensor_byte12_temperature_c: 73 - 50,
     mode: demoMode,
     heating_time_minutes: 30,
@@ -309,6 +293,7 @@ if (Object.hasOwn(modeNames, demoMode)) {
   }
   const startDialog = field("start-dialog");
   field("power-button").addEventListener("click", () => {
+    if (liveStatus.cooldown === true) return;
     if (wantsStop(liveStatus)) {
       if (liveStatus.can_stop) sendPower(false);
     } else if (liveStatus.can_start) {

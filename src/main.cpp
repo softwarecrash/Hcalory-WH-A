@@ -217,7 +217,7 @@ void setup()
     _display.begin(_heater, _tank, _mqtt, _temperatures, _wifiManager);
 #endif
     _wifiManager.begin();
-    _mqtt.begin(_settings, _heater, _tank, &_temperatures);
+    _mqtt.begin(_settings, _heater, _tank, _wifiManager, &_temperatures);
     _otaUpdater.begin([] { return _wifiManager.getConnectionState() && !_wifiManager.isInApMode(); });
 
     _server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {

@@ -1,6 +1,7 @@
 #include "TemperatureSensors.h"
 #include "TemperatureDecode.h"
 #include <cstdlib>
+#include <cmath>
 namespace {
 bool romBytes(const String &text,uint8_t *rom){
     if(text.length()!=16)return false;
@@ -55,7 +56,7 @@ void TemperatureSensors::loop(){
 void TemperatureSensors::writeStatus(JsonDocument &doc){
     Snapshot s;portENTER_CRITICAL(&mux);s=state;portEXIT_CRITICAL(&mux);
     const char *names[]={"flow_temperature_c","return_temperature_c"};
-    for(int i=0;i<2;++i){doc[names[i]]=nullptr;if(s.valid[i])doc[names[i]]=s.c[i];}
+    for(int i=0;i<2;++i){doc[names[i]]=nullptr;if(s.valid[i])doc[names[i]]=std::round(static_cast<double>(s.c[i])*10.0)/10.0;}
 }
 void TemperatureSensors::writeDetected(JsonDocument &doc){
     Snapshot s;

@@ -58,7 +58,6 @@
     dt { color: var(--ea-text-2); }
     dd { margin: 0; text-align: right; font-weight: 600; }
     #current { color: #ffd070; }
-    #raw-frame { font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
     @media (max-width: 360px) {
       body { padding: .625rem; }
@@ -98,8 +97,9 @@
       <h2 id="heater-heading">Heater overview</h2>
       <dl>
         <div><dt>Supply voltage</dt><dd id="voltage">Unavailable</dd></div>
-        <div><dt>Current temperature</dt><dd id="current">Unavailable</dd></div>
+        <div><dt>Water temperature</dt><dd id="current">Unavailable</dd></div>
         <div><dt>Heater state</dt><dd id="heater-state">Unavailable</dd></div>
+        <div><dt>Fault status</dt><dd id="fault">Unavailable</dd></div>
         <div><dt>Operating mode</dt><dd class="editable-value"><span id="mode">Unavailable</span> <button type="button" id="mode-edit" aria-label="Edit operating mode" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
         <div id="runtime-card" hidden><dt>Heating time</dt><dd class="editable-value"><span id="runtime">Unavailable</span> <button type="button" id="runtime-edit" aria-label="Edit heating time" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
         <div id="p1-max-card" hidden><dt>P1 maximum temperature</dt><dd class="editable-value"><span id="p1-max">Unavailable</span> <button type="button" data-edit="p1max" aria-label="Edit P1 maximum temperature" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z"/></svg></button></dd></div>
@@ -114,9 +114,8 @@
     <section class="panel" aria-labelledby="sensor-heading">
       <h2 id="sensor-heading">Temperature sensors</h2>
       <dl>
-        <div><dt>Exhaust temperature (experimental)</dt><dd id="exhaust" title="Estimated from byte 14 using the soldering-iron reference curve, with linear extrapolation. Not calibrated.">Unavailable</dd></div>
-        <div><dt>Byte 7: Heater water temperature (raw − 50)</dt><dd id="sensor-byte7">Unavailable</dd></div>
-        <div><dt>Byte 12: Temperature (estimated, raw − 50)</dt><dd id="sensor-byte12">Unavailable</dd></div>
+        <div><dt>Exhaust temperature (estimated)</dt><dd id="exhaust">Unavailable</dd></div>
+        <div><dt>Internal temperature 2 (estimated)</dt><dd id="internal-temperature-2">Unavailable</dd></div>
         <div><dt>Flow temperature</dt><dd id="flow">Unavailable</dd></div>
         <div><dt>Return temperature</dt><dd id="return">Unavailable</dd></div>
       </dl>
@@ -129,32 +128,10 @@
       </dl><p id="tank-state" role="status"></p>
     </section>
     <section class="panel" aria-labelledby="outputs-heading">
-      <h2 id="outputs-heading">Blower and pumps</h2>
+      <h2 id="outputs-heading">Outputs</h2>
       <dl>
-        <div><dt>Blower running</dt><dd id="blower-running">Unassigned</dd></div>
-        <div><dt>Blower raw (byte 13)</dt><dd id="blower-speed">Unavailable</dd></div>
-        <div><dt>Dosing pump running</dt><dd id="dosing-running">Unassigned</dd></div>
-        <div><dt>Dosing pump raw (byte 11)</dt><dd id="dosing-rate">Unavailable</dd></div>
+        <div><dt>Blower output</dt><dd id="blower-speed">Unavailable</dd></div>
         <div><dt>Circulation pump (inferred)</dt><dd id="circulation-running">Unavailable</dd></div>
-      </dl>
-    </section>
-    <section class="panel" aria-labelledby="raw-heading">
-      <h2 id="raw-heading">Raw telegram fields</h2>
-      <dl>
-        <div><dt>Byte 2</dt><dd id="raw-byte-2">Unavailable</dd></div>
-        <div><dt>Status byte 3</dt><dd id="raw-byte-3">Unavailable</dd></div>
-        <div><dt>Byte 11</dt><dd id="raw-byte-11">Unavailable</dd></div>
-        <div><dt>Byte 13</dt><dd id="raw-byte-13">Unavailable</dd></div>
-        <div><dt>Byte 15</dt><dd id="raw-byte-15">Unavailable</dd></div>
-        <div><dt>Byte 17</dt><dd id="raw-byte-17">Unavailable</dd></div>
-      </dl>
-      <p>Raw values: hexadecimal / decimal / bits. Actuator assignments are still open.</p>
-      <pre id="raw-frame">Unavailable</pre>
-    </section>
-    <section class="panel" aria-labelledby="fault-heading">
-      <h2 id="fault-heading">Diagnostics</h2>
-      <dl>
-        <div><dt>Fault status</dt><dd id="fault">Unavailable</dd></div>
       </dl>
     </section>
     <dialog id="start-dialog" aria-labelledby="start-title">

@@ -281,7 +281,7 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     JsonObject power = doc["power_command"].to<JsonObject>();
     power["id"] = s.power.id; power["result"] = s.power.result();
     power["power"] = s.power.id ? (s.power.code == 0xA1 ? "on" : "off") : "";
-    for (const char *name : {"mode", "heater_running", "current_temperature_c", "supply_voltage_v", "exhaust_temperature_c", "exhaust_raw",
+    for (const char *name : {"mode", "heater_running", "cooldown", "current_temperature_c", "supply_voltage_v", "exhaust_temperature_c", "exhaust_raw",
          "sensor_byte7_raw", "sensor_byte12_raw", "sensor_byte7_temperature_c", "sensor_byte12_temperature_c",
          "heating_time_minutes", "remaining_seconds", "p1_max_temperature_c",
          "p3_min_temperature_c", "p3_max_temperature_c", "min_temperature_c",
@@ -316,9 +316,10 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     doc["exhaust_temperature_c"] = WhA::exhaustTemperatureC(f[14]);
     doc["exhaust_temperature_experimental"] = true;
     doc["state_raw"] = f[3];
-    doc["heater_state"] = f[3] == 0xF0 ? "Idle" : f[3] == 0xF4 ? "Fuel priming" : f[3] == 0xF2 ? "Starting" :
+    doc["cooldown"] = f[3] == 0xF1;
+    doc["heater_state"] = f[3] == 0xF0 ? "Idle" : f[3] == 0xF1 ? "Cooldown" : f[3] == 0xF4 ? "Fuel priming" : f[3] == 0xF2 ? "Starting" :
                             f[3] == 0xF3 ? "Active" : WhA::faultMessage(f[3]) ? "Fault" : "Unknown";
-    if (f[3] == 0xF0) doc["heater_running"] = false;
+    if (f[3] == 0xF0 || f[3] == 0xF1) doc["heater_running"] = false;
     else if (f[3] == 0xF3) doc["heater_running"] = true;
     if (f[4] <= 2) { char mode[3] = {'P', static_cast<char>('1' + f[4]), 0}; doc["mode"] = mode; }
     doc["heating_time_minutes"] = f[8];
@@ -331,7 +332,7 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
         JsonObject fault = doc["fault"].to<JsonObject>();
         char code[4]; snprintf(code, sizeof(code), "E%02u", f[3]);
         fault["code"] = code; fault["message"] = message;
-    } else if (f[3] == 0xF0 || f[3] == 0xF2) {
+    } else if (f[3] == 0xF0 || f[3] == 0xF1 || f[3] == 0xF2) {
         JsonObject fault = doc["fault"].to<JsonObject>(); fault["code"] = nullptr; fault["message"] = nullptr;
     }
 }

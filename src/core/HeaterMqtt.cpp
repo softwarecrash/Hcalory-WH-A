@@ -1,5 +1,6 @@
 #include "HeaterMqtt.h"
 #include "TemperatureSensors.h"
+#include "WiFiManager.h"
 #include "heater/HeaterCommands.h"
 #include "core/LogSerial.h"
 #include <WiFi.h>
@@ -9,7 +10,8 @@
 #include "core/MqttPublicStatus.h"
 
 using namespace WhAHA;
-void HeaterMqtt::begin(Settings &config, WhAHeater &adapter, TankSensor &tankSensor,TemperatureSensors *external) {
+void HeaterMqtt::begin(Settings &config, WhAHeater &adapter, TankSensor &tankSensor, const WiFiManager &wifi, TemperatureSensors *external) {
+    network = &wifi;
     temperatures=external;
     heater = &adapter; tank = &tankSensor;
     host = config.get.mqttHost(); username = config.get.mqttUser(); password = config.get.mqttPassword();
@@ -119,6 +121,7 @@ void HeaterMqtt::loop(bool networkReady) {
     }
     if(connectedEvent.exchange(false)) {
         scalarPublished.clear();scalarPending.clear();
+        lastPublishedIp = "";
         LogSerial.println("[MQTT] Connected");
         client.subscribe((base+"/set").c_str(),0);client.subscribe((base+"/control/+").c_str(),0);client.subscribe("homeassistant/status",0);
         client.subscribe((base+"/status/#").c_str(),0);
@@ -134,6 +137,10 @@ void HeaterMqtt::loop(bool networkReady) {
     Message msg;if(xQueueReceive(incoming,&msg,0)==pdTRUE) handle(msg);
     const auto lost=dropped.exchange(0);if(lost)LogSerial.printf("[MQTT] Dropped %lu oversized/invalid/overflow messages\n",static_cast<unsigned long>(lost));
     if(now-lastSample<1000)return;lastSample=now;
+    const String ip = network->ipAddress();
+    if (ip.length() && ip != "0.0.0.0" && ip != lastPublishedIp && publish(base+"/ip", ip)) {
+        lastPublishedIp = ip;
+    }
     JsonDocument status;heater->writeStatus(status);tank->writeStatus(status);
     if(temperatures)temperatures->writeStatus(status);
     JsonDocument publicStatus;MqttPublicStatus::build(status.as<JsonVariantConst>(),publicStatus);

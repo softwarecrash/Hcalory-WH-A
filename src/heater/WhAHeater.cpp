@@ -282,7 +282,7 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     power["id"] = s.power.id; power["result"] = s.power.result();
     power["power"] = s.power.id ? (s.power.code == 0xA1 ? "on" : "off") : "";
     for (const char *name : {"mode", "heater_running", "current_temperature_c", "supply_voltage_v", "exhaust_temperature_c", "exhaust_raw",
-         "sensor_byte7_raw", "sensor_byte12_raw", "sensor_byte7_fahrenheit_c", "sensor_byte12_fahrenheit_c",
+         "sensor_byte7_raw", "sensor_byte12_raw", "sensor_byte7_temperature_c", "sensor_byte12_temperature_c",
          "heating_time_minutes", "remaining_seconds", "p1_max_temperature_c",
          "p3_min_temperature_c", "p3_max_temperature_c", "min_temperature_c",
          "max_temperature_c", "flow_temperature_c", "return_temperature_c", "fault"}) doc[name] = nullptr;
@@ -304,11 +304,11 @@ void WhAHeater::writeStatus(JsonDocument &doc) {
     }
     if (!connected) return;
     const uint8_t *f = s.frame;
-    // Monitoring hypothesis only: these raw bytes may encode Fahrenheit.
+    // Provisional calibration from cold and warm comparisons with the external probes.
     doc["sensor_byte7_raw"] = f[7];
     doc["sensor_byte12_raw"] = f[12];
-    doc["sensor_byte7_fahrenheit_c"] = (f[7] - 32.0) * 5.0 / 9.0;
-    doc["sensor_byte12_fahrenheit_c"] = (f[12] - 32.0) * 5.0 / 9.0;
+    doc["sensor_byte7_temperature_c"] = int(f[7]) - 50;
+    doc["sensor_byte12_temperature_c"] = int(f[12]) - 50;
     doc["supply_voltage_v"] = f[6] + f[5] / 100.0;
     doc["exhaust_raw"] = f[14];
     doc["exhaust_temperature_c"] = WhA::exhaustTemperatureC(f[14]);

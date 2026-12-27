@@ -29,8 +29,8 @@ inline bool available(int index,JsonVariantConst status){
         JsonDocument v;MqttPublicStatus::build(status,v);
         return !v["power"].isNull()&&((status["can_start"]|false)||(status["can_stop"]|false));
     }
-    if(key=="byte7")return (status["heater_connected"]|false)&&!status["sensor_byte7_fahrenheit_c"].isNull();
-    if(key=="byte12")return (status["heater_connected"]|false)&&!status["sensor_byte12_fahrenheit_c"].isNull();
+    if(key=="byte7")return (status["heater_connected"]|false)&&!status["sensor_byte7_temperature_c"].isNull();
+    if(key=="byte12")return (status["heater_connected"]|false)&&!status["sensor_byte12_temperature_c"].isNull();
     if(e.command){
         if(!(status["can_settings"]|false))return false;
         const std::string mode=status["mode"]|"";

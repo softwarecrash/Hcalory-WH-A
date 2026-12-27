@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  JsonDocument raw,out;
- deserializeJson(raw,R"({"heater_connected":true,"state_raw":240,"mode":"P1","p1_max_temperature_c":80,"max_temperature_c":70,"min_temperature_c":50,"heater_link":{"nslp_pin":22},"settings_command":{"id":4,"first":70},"power_command":{"id":2},"raw_byte_2":0,"fault":{"code":null},"sensor_byte7_fahrenheit_c":22.5})");
+ deserializeJson(raw,R"({"heater_connected":true,"state_raw":240,"mode":"P1","p1_max_temperature_c":80,"max_temperature_c":70,"min_temperature_c":50,"heater_link":{"nslp_pin":22},"settings_command":{"id":4,"first":70},"power_command":{"id":2},"raw_byte_2":0,"fault":{"code":null},"sensor_byte7_temperature_c":22.5})");
  MqttPublicStatus::build(raw,out);
  assert(out["power"]==false);assert(out["max_temperature_c"]==80);assert(out["min_temperature_c"].isNull());
  assert(out["fault"]=="None");assert(out["internal_1_temperature_c"]==22.5);

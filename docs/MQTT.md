@@ -41,7 +41,7 @@ The telemetry schema is deliberately limited to user-facing values:
 | `max_temperature_c` | Maximum for the active program |
 | `supply_voltage_v` | Heater supply voltage |
 | `exhaust_temperature_c` | Provisional exhaust temperature curve |
-| `internal_1_temperature_c`, `internal_2_temperature_c` | Provisional internal temperature interpretations |
+| `internal_1_temperature_c`, `internal_2_temperature_c` | Provisional internal Celsius estimates (raw minus 50) |
 | `flow_temperature_c`, `return_temperature_c` | Independent external DS18B20 readings |
 | `heater_state` | Textual operating state |
 | `fault` | E-code, `None` when no known active fault, or null when unknown |

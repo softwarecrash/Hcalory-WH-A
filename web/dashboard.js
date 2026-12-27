@@ -62,7 +62,7 @@ function render(status, demo = false) {
   field("voltage").textContent = connected && Number.isFinite(status.supply_voltage_v) ? status.supply_voltage_v.toFixed(2) + " V" : unavailable;
   field("exhaust").textContent = connected && Number.isFinite(status.exhaust_temperature_c) ? status.exhaust_temperature_c.toFixed(0) + " \u00b0C" : unavailable;
   for (const byte of [7, 12]) {
-    const value = status["sensor_byte" + byte + "_fahrenheit_c"];
+    const value = status["sensor_byte" + byte + "_temperature_c"];
     const raw = status["sensor_byte" + byte + "_raw"];
     field("sensor-byte" + byte).textContent = connected && Number.isFinite(value)
       ? temperature(value) + (Number.isFinite(raw) ? " (raw " + raw + ")" : "") : unavailable;
@@ -159,8 +159,8 @@ if (Object.hasOwn(modeNames, demoMode)) {
     supply_voltage_v: 12.38,
     exhaust_temperature_c: 25,
     sensor_byte7_raw: 73, sensor_byte12_raw: 73,
-    sensor_byte7_fahrenheit_c: (73 - 32) * 5 / 9,
-    sensor_byte12_fahrenheit_c: (73 - 32) * 5 / 9,
+    sensor_byte7_temperature_c: 73 - 50,
+    sensor_byte12_temperature_c: 73 - 50,
     mode: demoMode,
     heating_time_minutes: 30,
     p1_max_temperature_c: 80,

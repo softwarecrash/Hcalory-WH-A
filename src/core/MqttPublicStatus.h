@@ -10,8 +10,8 @@ const char *const fields[]={"heater_connected","power","mode","heating_time_minu
 inline bool fieldAllowed(const char *field){for(const char *name:fields)if(!strcmp(field,name))return true;return false;}
 inline void build(JsonVariantConst raw,JsonDocument &out){
     out.clear();for(const char *name:fields)out[name]=raw[name];
-    out["internal_1_temperature_c"]=raw["sensor_byte7_fahrenheit_c"];
-    out["internal_2_temperature_c"]=raw["sensor_byte12_fahrenheit_c"];
+    out["internal_1_temperature_c"]=raw["sensor_byte7_temperature_c"];
+    out["internal_2_temperature_c"]=raw["sensor_byte12_temperature_c"];
     if(raw["mode"]=="P1"){out["max_temperature_c"]=raw["p1_max_temperature_c"];out["min_temperature_c"]=nullptr;}
     out["fault"]=nullptr;
     if(!raw["fault"].isNull())out["fault"]=raw["fault"]["code"].isNull()?"None":raw["fault"]["code"].as<const char *>();
